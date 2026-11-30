@@ -336,7 +336,7 @@ export default function Home() {
   if (status !== "ready") {
     return <main className="center-page">
       <section className="login-card">
-        <div className="brand-icon">N</div>
+        <div className="brand-icon" role="img" aria-label="NIXINX Corporate"/>
         <p className="eyebrow">NELCY CORPORATE GROUP</p>
         <h1>Control financiero</h1>
         {status === "loading" && <p>Verificando tu acceso…</p>}
@@ -358,7 +358,7 @@ export default function Home() {
 
   return <div className="app-shell">
     <header className="topbar">
-      <div className="brand"><div className="brand-icon">N</div>
+      <div className="brand"><div className="brand-icon" role="img" aria-label="NIXINX Corporate"/>
         <div><strong>Nelcy Corporate Group</strong><span>Financial Control · v0.7</span></div>
       </div>
       <div className="account"><span>{user?.email}</span><span className="role-tag">{role}</span>

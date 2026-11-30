@@ -11,9 +11,9 @@ export const metadata:Metadata={
  description:"Control financiero de empresas, movimientos internos y ámbito personal",
  applicationName:"Nelcy Finance",
  appleWebApp:{capable:true,statusBarStyle:"black-translucent",title:"Nelcy Finance"},
- icons:{icon:"/icons/icon-192.png",apple:"/icons/icon-192.png"}
+ icons:{icon:[{url:"/nixinx-corporate.svg?v=2.1",type:"image/svg+xml",sizes:"any"}],apple:[{url:"/brand-icon?size=180&v=2.1",type:"image/png",sizes:"180x180"}]}
 };
-export const viewport:Viewport={width:"device-width",initialScale:1,themeColor:"#0b1425"};
+export const viewport:Viewport={width:"device-width",initialScale:1,themeColor:"#F8F9FA"};
 
 function Suspended({referenceCode}:{referenceCode:string}){
  return <main style={{
