@@ -55,3 +55,24 @@ h1,h2,p{margin-top:0}h1{font-size:clamp(24px,3vw,30px);letter-spacing:-.035em;ma
   min-width: 0;
 }
 .calculated-tax strong { font-size: 1.08rem; font-variant-numeric: tabular-nums; }
+
+/* FDV #390 — Soft Titanium, client identity and semantic states preserved. */
+:root{--ink:#282F36;--muted:#59636D;--line:#C9D0D6;--navy:#414850;--bg:#E9ECEF;--blue:#414850}
+.center-page{background:linear-gradient(135deg,#D5DADF,#E9ECEF 55%,#F8F9FA)}
+.topbar{background:#F8F9FA;color:var(--ink);border-bottom:1px solid var(--line);box-shadow:0 2px 6px #282F360b}
+.brand span,.account>span:first-child{color:#59636D}.role-tag{border-color:#A4ADB6}
+.brand-icon{background:transparent url('/nixinx-corporate.svg?v=2.1') center/contain no-repeat;color:transparent}
+.account .button-secondary{background:#FFF;color:var(--ink);border-color:var(--line)}
+.nav-tabs{background:linear-gradient(180deg,#DCE1E5,#D5DADF);box-shadow:0 2px 6px #282F360b}
+.nav-tabs button{color:#414850;min-height:40px}.nav-tabs button.active{background:#FFF;color:#282F36;box-shadow:0 2px 5px #282F3618;position:relative}
+.nav-tabs button.active::after{content:'';position:absolute;left:20%;right:20%;bottom:3px;height:2px;background:#087E65;border-radius:2px}
+.eyebrow,.button-link{color:#414850}.button-primary{background:#414850;box-shadow:0 3px 9px #282F3618}.button-primary:hover{background:#282F36}
+.panel,.stat,.form-panel{box-shadow:0 5px 18px #282F3610}.stat:not(.teal):not(.amber){border-left-color:#A4ADB6}.stat span{color:#59636D}
+th{background:#F5F7F8;color:#414850}th,td{border-bottom-color:#E2E7ED}tbody tr:hover{background:#F5F7F8}
+.scope-bar,.uid-box,.bulk-metrics>div{background:#F5F7F8;border-color:var(--line)}
+.scope-description strong,.bulk-label,.filters label,.form-grid label,.form-panel label,.customer-filters label,.movement-reason{color:#414850}
+.scope-description span,.small-note,.field-hint,.bulk-metrics span{color:#59636D}
+.filters select,.form-grid input,.form-grid select,.form-panel input,.form-panel select,.bulk-label select,.bulk-label input,.customer-filters input,.customer-filters select,.movement-reason textarea{border-color:var(--line);color:var(--ink)}
+.bulk-mode-tabs button{border-color:var(--line);color:#414850}.bulk-mode-tabs button.active{background:#FFF;border-color:#087E65;color:#282F36}
+.bulk-progress{accent-color:#087E65}.movement-modal-backdrop{background:#282F36a3}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #087E65;outline-offset:2px}
