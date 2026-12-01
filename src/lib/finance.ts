@@ -117,6 +117,21 @@ export function dollarsToCents(raw: string): number {
   return Number.isSafeInteger(cents) ? cents : NaN;
 }
 
+// Permite tres modalidades sin inventar HST: subtotal+total, total+HST o solo total.
+export function expenseAmounts(totalRaw: string, netRaw: string, taxRaw: string) {
+  const totalCents = dollarsToCents(totalRaw);
+  const enteredNet = netRaw.trim() ? dollarsToCents(netRaw) : null;
+  const enteredTax = taxRaw.trim() ? dollarsToCents(taxRaw) : null;
+  const taxCents = enteredTax !== null ? enteredTax :
+    enteredNet !== null ? totalCents - enteredNet : 0;
+  const netCents = enteredNet !== null ? enteredNet : totalCents - taxCents;
+  const valid = Number.isSafeInteger(totalCents) && totalCents > 0 && totalCents <= 100000000000 &&
+    Number.isSafeInteger(netCents) && netCents > 0 && netCents <= totalCents &&
+    Number.isSafeInteger(taxCents) && taxCents >= 0 && taxCents < totalCents &&
+    netCents + taxCents === totalCents;
+  return { totalCents, netCents, taxCents, valid };
+}
+
 export function selectedCashDelta(m: Movement, selectedIds: Set<string>): number {
   if (m.voided) return 0;
   // Cuando una persona anticipa dinero para cubrir un gasto empresarial,
