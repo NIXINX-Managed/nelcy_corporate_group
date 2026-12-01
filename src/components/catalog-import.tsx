@@ -65,7 +65,12 @@ async function parse(file: File, catalogType: CatalogType, entities: Entity[], c
   const ws = wb.getWorksheet("Catalogo");
   if (asText(info?.getCell("B1").value) !== TEMPLATE_ID || asText(info?.getCell("B2").value) !== catalogType || !ws) throw new Error("Este archivo no corresponde al layout del catálogo seleccionado.");
   const headers = ["Nombre", catalogHeader(catalogType)];
-  if (headers.some((value, index) => asText(ws.getCell(1, index+1).value) !== value)) throw new Error("Encabezados modificados: descarga nuevamente la plantilla.");
+  // Mantener el encabezado histórico v1; las hojas creadas antes de añadir "Gasto personal" siguen siendo válidas.
+  const legacyCategoryHeader = "Clasificación (Ingreso/Costo/Gasto)";
+  const acceptedHeaders = asText(ws.getCell(1, 1).value) === headers[0] &&
+    (asText(ws.getCell(1, 2).value) === headers[1] ||
+      (catalogType === "categories" && asText(ws.getCell(1, 2).value) === legacyCategoryHeader));
+  if (!acceptedHeaders) throw new Error("Encabezados modificados: descarga nuevamente la plantilla.");
   if (ws.rowCount > 1001) throw new Error("Máximo 1000 registros por archivo.");
   const existing = new Set((catalogType === "entities" ? entities.map((x)=>`${normalize(x.name)}|${x.type}`) : categories.map((x)=>`${normalize(x.name)}|${x.kind}`)));
   const seen = new Set<string>();
