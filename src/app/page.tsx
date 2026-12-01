@@ -245,7 +245,8 @@ export default function Home() {
     m.date.startsWith(`${year}-`) &&
     ((m.fromEntityId && selectedIds.has(m.fromEntityId)) ||
       (m.toEntityId && selectedIds.has(m.toEntityId)) ||
-      (m.paidByEntityId && selectedIds.has(m.paidByEntityId)))
+      (m.paidByEntityId && selectedIds.has(m.paidByEntityId)) ||
+      (m.fundingEntityId && selectedIds.has(m.fundingEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
   const perspectiveLabel = selectedEntity === "companies" ? "Todas las empresas" :
     selectedEntity === "all" ? "Consolidado general · Empresas + personal" :
