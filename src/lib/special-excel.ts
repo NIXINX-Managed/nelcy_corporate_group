@@ -215,7 +215,8 @@ export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:Sp
     };
     const docId=kind==="reimbursement"&&refId?"reimb_"+refId:await idFor([
       organizationId,kind,folio?("folio:"+norm(folio)):(d+"|"+from?.id+"|"+to?.id+"|"+amountCents+
-      "|"+counterparty+"|"+description+"|"+(loanId??""))]);
+      "|"+counterparty+"|"+description+"|"+(loanId??"")+"|"+(categoryId??"")+
+      "|"+fromAccountId+"|"+toAccountId+"|"+paymentMethodId)]);
     if(existingIds.has(docId))errs.push("Movimiento ya importado.");
     if(seen.has(docId))errs.push("Movimiento duplicado en el archivo.");
     seen.add(docId);
