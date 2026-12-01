@@ -780,14 +780,15 @@ export default function Home() {
             <button type="button" onClick={() => selectColumns(defaults)}>Restablecer vista</button>
           </fieldset>}
           <div className="table-wrap" style={{ marginTop: "1.5rem" }}><table><thead><tr>{visibleColumns.map(column => <th key={column} scope="col" aria-sort={sort.column === column ? (sort.descending ? "descending" : "ascending") : undefined}>
-            {column}
-            <details><summary style={{ cursor: "pointer", textDecoration: "underline", marginTop: "0.35rem" }} aria-label={`Opciones de ${column}`}>Opciones ▾</summary>
-              {column !== "Acciones" && [false, true].map(descending => <button type="button" key={String(descending)}
-                onClick={() => { setSort({ column, descending }); setPage(1); }}>
-                {descending ? "Orden descendente" : "Orden ascendente"}
-              </button>)}
-              <button type="button" disabled={visibleColumns.length === 1} onClick={() => selectColumns(visibleColumns.filter(c => c !== column))}>Ocultar columna</button>
-            </details>
+            {column === "Acciones" ? column : <button type="button"
+              aria-label={`Ordenar por ${column} en orden ${sort.column === column && !sort.descending ? "descendente" : "ascendente"}`}
+              onClick={() => {
+                setSort(previous => ({ column, descending: previous.column === column && !previous.descending }));
+                setPage(1);
+              }}
+              style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", cursor: "pointer", font: "inherit", color: "inherit" }}>
+              {column}<span aria-hidden="true">{sort.column !== column ? "↕" : sort.descending ? "↓" : "↑"}</span>
+            </button>}
           </th>)}</tr></thead>
             <tbody>{historyRows.slice(start, start + pageSize).map(m => <tr key={m.id}>{visibleColumns.map(column => <td key={column}>{cells[column](m)}</td>)}</tr>)}</tbody>
           </table></div>
