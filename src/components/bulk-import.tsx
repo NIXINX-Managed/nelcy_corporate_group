@@ -3,15 +3,15 @@
 import { useMemo, useState } from "react";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { firebaseServices, organizationId } from "@/lib/firebase";
-import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType } from "@/lib/finance";
+import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType, Supplier } from "@/lib/finance";
 import { centsToMoney, movementLabels } from "@/lib/finance";
 import { ALL_KINDS, downloadLayout, MAX_IMPORT_ROWS, parseBulkFile, type PreviewLine } from "@/lib/bulk-excel";
 
-type Props = { entities: Entity[]; categories: Category[]; customers: Customer[]; movements: Movement[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; uid: string; selectedEntity: string };
+type Props = { entities: Entity[]; categories: Category[]; customers: Customer[]; movements: Movement[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; suppliers: Supplier[]; uid: string; selectedEntity: string };
 type ImportResult = { saved: number; skipped: number; failed: number };
 const errorLabel = (error: unknown) => error instanceof Error ? error.message : "Error desconocido";
 
-export function BulkImport({ entities, categories, customers, movements, paymentAccounts, paymentMethods, movementTypes, uid, selectedEntity }: Props) {
+export function BulkImport({ entities, categories, customers, movements, paymentAccounts, paymentMethods, movementTypes, suppliers, uid, selectedEntity }: Props) {
   const [kind, setKind] = useState<MovementKind>("income");
   const [layoutCompanyId, setLayoutCompanyId] = useState(entities.some((e)=>e.id === selectedEntity && e.type === "company") ? selectedEntity : "");
   const [file, setFile] = useState<File | null>(null);
@@ -40,7 +40,7 @@ export function BulkImport({ entities, categories, customers, movements, payment
   async function download() {
     setStatus("");
     setParsing(true);
-    try { await downloadLayout(kind, entities, categories, customers, movements, layoutCompanyId, paymentAccounts, paymentMethods, movementTypes); }
+    try { await downloadLayout(kind, entities, categories, customers, movements, layoutCompanyId, paymentAccounts, paymentMethods, movementTypes, suppliers); }
     catch (err) { setStatus(`No se pudo generar el layout: ${errorLabel(err)}`); }
     finally { setParsing(false); }
   }
@@ -48,7 +48,7 @@ export function BulkImport({ entities, categories, customers, movements, payment
     if (!file) return;
     setParsing(true); setResult(null); setIssues([]); setStatus(""); setPreview([]);
     try {
-      const parsed = await parseBulkFile(file, entities, categories, customers, movements, organizationId, paymentAccounts, paymentMethods, movementTypes);
+      const parsed = await parseBulkFile(file, entities, categories, customers, movements, organizationId, paymentAccounts, paymentMethods, movementTypes, suppliers);
       setPreview(parsed.rows); setPreviewKind(parsed.kind);
       setStatus(`Se revisaron ${parsed.rows.length} filas de ${movementLabels[parsed.kind]}. Comprueba el resultado antes de importar.`);
     } catch (err) { setStatus(`No se pudo validar: ${errorLabel(err)}`); }
