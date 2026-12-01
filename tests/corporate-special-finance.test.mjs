@@ -1,0 +1,107 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript";
+import ExcelJS from "exceljs";
+
+function transpile(path,aliases={}){
+  const src=fs.readFileSync(new URL("../"+path,import.meta.url),"utf8");
+  const output=ts.transpileModule(src,{fileName:path,compilerOptions:{
+    module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022
+  }}).outputText;
+  const mod={exports:{}};
+  new Function("module","exports","require",output)(mod,mod.exports,name=>{
+    if(name==="exceljs")return {default:ExcelJS};
+    if(name in aliases)return aliases[name];
+    throw Error("Unexpected module "+name);
+  });
+  return mod.exports;
+}
+const fin=transpile("src/lib/finance.ts");
+const special=transpile("src/lib/special-excel.ts",{"@/lib/finance":fin});
+const entities=[
+  {id:"cat",name:"Cataleya",type:"company",active:true},
+  {id:"properties",name:"Properties",type:"company",active:true},
+  {id:"nelcy",name:"Nelcy",type:"personal",active:true},
+];
+const categories=[{id:"utilities",name:"Utilities",kind:"personal_expense",active:true}];
+const accounts=[
+  {id:"rbc",name:"RBC",companyId:"cat",active:true},
+  {id:"cash",name:"Caja",companyId:"cat",active:true},
+  {id:"personal-td",name:"TD Nelcy",companyId:"nelcy",active:true},
+];
+const methods=[{id:"etransfer",name:"E-Transfer",active:true}];
+const original={id:"cost-1",date:"2026-11-13",kind:"cost",fromEntityId:"cat",toEntityId:null,
+  categoryId:"payroll",loanId:null,amountCents:22000,taxCents:0,
+  counterparty:"Vendor",description:"Paid on behalf",paidByEntityId:"nelcy"};
+const loan={id:"loan-1",date:"2026-11-01",kind:"loan",fromEntityId:"cat",toEntityId:"properties",
+  categoryId:null,loanId:null,amountCents:500000,taxCents:0,counterparty:"Properties",description:"Loan"};
+function workbook(kind,scope=""){
+  const wb=new ExcelJS.Workbook(),info=wb.addWorksheet("Instrucciones");
+  info.getCell("B1").value=special.SPECIAL_TEMPLATES[kind];info.getCell("B2").value=kind;
+  info.getCell("B3").value=scope;return{wb,sheet:wb.addWorksheet("Movimientos")};
+}
+const parse=(wb,kind,existing=[original,loan])=>special.parseSpecialWorkbook(wb,kind,entities,categories,
+  accounts,methods,existing,"nelcy-group");
+
+test("government tax payments use dedicated layout and do not reduce operating profit",async()=>{
+  const {wb,sheet}=workbook("liability_payment","cat");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de impuesto/obligación","Beneficiario (CRA u otro)",
+    "Total pagado (CAD)","Cuenta de salida (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"]);
+  sheet.addRow(["2026-11-20","HST payable","CRA",1100,"RBC [rbc]","E-Transfer [etransfer]","","Quarterly"]);
+  const out=await parse(wb,"liability_payment");
+  assert.deepEqual(out.rows[0].errors,[]);
+  const row=out.rows[0].data;assert.equal(row.fromEntityId,"cat");assert.equal(row.toEntityId,null);
+  assert.equal(row.taxCents,0);assert.equal(fin.profitability([row],new Set(["cat"])).operating,0);
+});
+
+test("loan repayment remains linked to original loan and checks pending balance",async()=>{
+  const {wb,sheet}=workbook("loan_repayment");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Préstamo original","Abono pagado (CAD)","Cuenta de salida (opcional)",
+    "Cuenta de recepción (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"]);
+  sheet.addRow(["2026-11-20","loan-1",1200,"","RBC [rbc]","","","First repayment"]);
+  const out=await parse(wb,"loan_repayment");assert.deepEqual(out.rows[0].errors,[]);
+  assert.equal(out.rows[0].data.loanId,"loan-1");
+  assert.equal(out.rows[0].data.fromEntityId,"properties");
+  assert.equal(out.rows[0].data.toEntityId,"cat");
+  sheet.addRow(["2026-11-21","loan-1",4100,"","RBC [rbc]","","","Too much"]);
+  const invalid=await parse(wb,"loan_repayment");
+  assert.ok(invalid.rows[1].errors.some(e=>e.includes("supera saldo")));
+});
+
+test("personal costs are recorded separately from company profitability",async()=>{
+  const {wb,sheet}=workbook("personal_expense","nelcy");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
+    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-14","Utilities",155,"TD Nelcy [personal-td]","E-Transfer [etransfer]","Hydro","Home electricity",""]);
+  const out=await parse(wb,"personal_expense");assert.deepEqual(out.rows[0].errors,[]);
+  assert.equal(out.rows[0].data.categoryId,"utilities");assert.equal(out.rows[0].data.fromEntityId,"nelcy");
+  assert.equal(fin.profitability([out.rows[0].data],new Set(["cat"])).expense,0);
+  assert.equal(fin.selectedCashDelta(out.rows[0].data,new Set(["nelcy"])),-15500);
+});
+
+test("one exact reimbursement avoids counting the company expense twice",async()=>{
+  const {wb,sheet}=workbook("reimbursement");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Gasto original adelantado por persona","Total reembolsado (CAD)",
+    "Cuenta empresarial de salida (opcional)","Cuenta personal receptora (opcional)",
+    "Forma de pago (opcional)","Folio (opcional)","Observaciones"]);
+  sheet.addRow(["2026-11-20","cost-1",220,"RBC [rbc]","TD Nelcy [personal-td]","E-Transfer [etransfer]","","Repaid"]);
+  const out=await parse(wb,"reimbursement");assert.deepEqual(out.rows[0].errors,[]);
+  assert.equal(out.rows[0].docId,"reimb_cost-1");
+  assert.equal(out.rows[0].data.reimbursedMovementId,"cost-1");
+  assert.equal(fin.selectedCashDelta(original,new Set(["cat"])),0);
+  assert.equal(fin.selectedCashDelta(out.rows[0].data,new Set(["cat"])),-22000);
+  assert.equal(fin.profitability([original,out.rows[0].data],new Set(["cat"])).cost,22000);
+  const duplicate=await parse(wb,"reimbursement",[original,loan,{...out.rows[0].data,id:"reimb_cost-1"}]);
+  assert.ok(duplicate.rows[0].errors.some(e=>e.includes("ya fue reembolsado")||e.includes("ya importado")));
+});
+
+test("one reimbursement cannot be partial or exceed original amount",async()=>{
+  const {wb,sheet}=workbook("reimbursement");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Gasto original adelantado por persona","Total reembolsado (CAD)",
+    "Cuenta empresarial de salida (opcional)","Cuenta personal receptora (opcional)","Forma de pago (opcional)",
+    "Folio (opcional)","Observaciones"]);
+  sheet.addRow(["2026-11-20","cost-1",100,"","","","","Partial"]);
+  const out=await parse(wb,"reimbursement");
+  assert.ok(out.rows[0].errors.some(e=>e.includes("total exacto")));
+});
