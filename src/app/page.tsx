@@ -90,8 +90,10 @@ export default function Home() {
   const [supplierId, setSupplierId] = useState("");
   const [paidByEntityId, setPaidByEntityId] = useState("");
   const [reimbursedMovementId, setReimbursedMovementId] = useState("");
-  const [showExpenses, setShowExpenses] = useState(false);
-  const [expenseColumns, setExpenseColumns] = useState(defaultExpenseColumns);
+  const [historyView, setHistoryView] = useState("all");
+  const showExpenses = historyView === "expense";
+  const [columnsByView, setColumnsByView] = useState<Record<string, string[]>>({});
+  const [editingColumns, setEditingColumns] = useState(false);
   const [description, setDescription] = useState("");
   const [userFolio, setUserFolio] = useState("");
 
@@ -252,7 +254,7 @@ export default function Home() {
       (m.paidByEntityId && selectedIds.has(m.paidByEntityId)) ||
       (m.fundingEntityId && selectedIds.has(m.fundingEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
-  const historyRows = showExpenses ? filteredHistory.filter(m => m.kind === "expense") : filteredHistory;
+  const historyRows = historyView === "all" ? filteredHistory : filteredHistory.filter(m => m.kind === historyView);
   const expenseCells: Record<string, (m: Movement) => string> = {
     "Fecha": m => m.date,
     "Categoría": m => kindOf(m.categoryId),
@@ -265,7 +267,30 @@ export default function Home() {
     "Folio": m => m.userFolio || m.externalRef || "—",
     "Estado": m => m.voided ? "Anulado" : "Vigente",
   };
-  const visibleColumns = Object.keys(expenseCells).filter(c => expenseColumns.includes(c));
+  const generalCells: Record<string, (m: Movement) => React.ReactNode> = {
+    "Fecha": m => m.date,
+    "Operación": m => movementTypes.find(t=>t.id===m.movementTypeId)?.name??movementLabels[m.kind],
+    "Origen": m => nameOf(m.fromEntityId),
+    "Destino": m => nameOf(m.toEntityId),
+    "Concepto": m => kindOf(m.categoryId),
+    "Folio / referencia": m => m.userFolio || m.externalRef || "—",
+    "Cliente": m => m.customerId ? (m.counterparty || customers.find((c) => c.id === m.customerId)?.name || "—") : "—",
+    "Contraparte": m => m.counterparty || (m.supplierId ? suppliers.find(s=>s.id===m.supplierId)?.name : "") || m.description || "—",
+    "Cuenta salida": m => paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—",
+    "Cuenta recepción": m => paymentAccounts.find(a=>a.id===m.toAccountId)?.name??"—",
+    "Forma de pago": m => paymentMethods.find(a=>a.id===m.paymentMethodId)?.name??"—",
+    "Importe": m => centsToMoney(m.amountCents),
+    "Estado": m => m.voided ? "Anulado" : "Vigente",
+    "Acciones": m => <MovementActions movement={m} entities={entities} categories={categories} customers={customers} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user?.uid ?? ""} canWrite={canWrite} />,
+  };
+  const cells = showExpenses ? expenseCells : generalCells;
+  const availableColumns = Object.keys(cells);
+  const defaults = showExpenses ? defaultExpenseColumns : availableColumns;
+  const selectedColumns = columnsByView[historyView] ?? defaults;
+  const visibleColumns = availableColumns.filter(column => selectedColumns.includes(column));
+  function selectColumns(columns: string[]) {
+    if (columns.length) setColumnsByView(previous => ({ ...previous, [historyView]: columns }));
+  }
   const perspectiveLabel = selectedEntity === "companies" ? "Todas las empresas" :
     selectedEntity === "all" ? "Consolidado general · Empresas + personal" :
     entities.find((e) => e.id === selectedEntity)?.name ?? "Entidad no encontrada";
@@ -699,32 +724,35 @@ export default function Home() {
         </form>}
         <section className="panel"><div className="panel-title"><h2>Historial de movimientos</h2><span>{historyRows.length} en esta vista · {movements.length} globales</span></div>
           <p className="small-note">Historial filtrado por: <strong>{perspectiveLabel}</strong> · {year}. Cambia la vista en la barra superior. Las transferencias se muestran desde ambas entidades, sin duplicarlas en el consolidado.</p>
-          <label>Vista del historial <select value={showExpenses ? "expenses" : "all"} onChange={e => setShowExpenses(e.target.value === "expenses")}>
-            <option value="all">Todos los movimientos</option><option value="expenses">Gastos</option>
+          <label>Vista del historial <select value={historyView} onChange={e => setHistoryView(e.target.value)}>
+            <option value="all">Todos los movimientos</option>
+            {Object.entries(movementLabels).map(([kind, label]) => <option key={kind} value={kind}>{kind === "income" ? "Ingresos" : kind === "expense" ? "Gastos" : label}</option>)}
           </select></label>
-          {showExpenses ? <>
+          {showExpenses &&
             <button type="button" disabled={!historyRows.length} onClick={async () => {
               try {
                 const { downloadExpenseReport } = await import("@/lib/bulk-excel");
                 await downloadExpenseReport(visibleColumns, historyRows.map(m => visibleColumns.map(c =>
                   c === "Valor" ? m.amountCents / 100 : c === "HST" ? m.taxCents / 100 : expenseCells[c](m))));
               } catch { setNotice("No se pudo descargar el reporte de gastos."); }
-            }}>Exportar gastos a Excel</button>
-            <details><summary>Elegir columnas</summary>
-              {Object.keys(expenseCells).map(column => <label key={column}>
-                <input type="checkbox" checked={expenseColumns.includes(column)}
-                  disabled={expenseColumns.length === 1 && expenseColumns.includes(column)}
-                  onChange={e => setExpenseColumns(e.target.checked ? [...expenseColumns, column] : expenseColumns.filter(c => c !== column))} />
-                {column}
-              </label>)}
-              <button type="button" onClick={() => setExpenseColumns(defaultExpenseColumns)}>Restablecer vista</button>
+            }}>Exportar gastos a Excel</button>}
+          <button type="button" aria-expanded={editingColumns} onClick={() => setEditingColumns(!editingColumns)}>Editar columnas</button>
+          {editingColumns && <fieldset><legend>Columnas visibles</legend>
+            {availableColumns.map(column => <label key={column}>
+              <input type="checkbox" checked={visibleColumns.includes(column)}
+                disabled={visibleColumns.length === 1 && visibleColumns.includes(column)}
+                onChange={e => selectColumns(e.target.checked ? [...visibleColumns, column] : visibleColumns.filter(c => c !== column))} />
+              {column}
+            </label>)}
+            <button type="button" onClick={() => selectColumns(defaults)}>Restablecer vista</button>
+          </fieldset>}
+          <div className="table-wrap"><table><thead><tr>{visibleColumns.map(column => <th key={column} scope="col">
+            <details><summary aria-label={`Opciones de ${column}`}>{column} ▾</summary>
+              <button type="button" disabled={visibleColumns.length === 1} onClick={() => selectColumns(visibleColumns.filter(c => c !== column))}>Ocultar columna</button>
             </details>
-            <div className="table-wrap"><table><thead><tr>{visibleColumns.map(c => <th key={c}>{c}</th>)}</tr></thead>
-              <tbody>{historyRows.slice(0, 200).map(m => <tr key={m.id}>{visibleColumns.map(c => <td key={c}>{expenseCells[c](m)}</td>)}</tr>)}</tbody>
-            </table></div>
-          </> : <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Concepto</th><th>Folio / referencia</th><th>Cliente</th><th>Contraparte</th><th>Cuenta salida</th><th>Cuenta recepción</th><th>Forma de pago</th><th>Importe</th><th>Estado</th><th>Acciones</th></tr></thead>
-            <tbody>{filteredHistory.slice(0, 200).map((m) => <tr key={m.id}>
-              <td>{m.date}</td><td>{movementTypes.find(t=>t.id===m.movementTypeId)?.name??movementLabels[m.kind]}</td><td>{nameOf(m.fromEntityId)}</td><td>{nameOf(m.toEntityId)}</td><td>{kindOf(m.categoryId)}</td><td>{m.userFolio || m.externalRef || "—"}</td><td>{m.customerId ? (m.counterparty || customers.find((c) => c.id === m.customerId)?.name || "—") : "—"}</td><td>{m.counterparty || (m.supplierId ? suppliers.find(s=>s.id===m.supplierId)?.name : "") || m.description || "—"}</td><td>{paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—"}</td><td>{paymentAccounts.find(a=>a.id===m.toAccountId)?.name??"—"}</td><td>{paymentMethods.find(a=>a.id===m.paymentMethodId)?.name??"—"}</td><td>{centsToMoney(m.amountCents)}</td><td>{m.voided ? "Anulado" : "Vigente"}</td><td><MovementActions movement={m} entities={entities} categories={categories} customers={customers} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user?.uid ?? ""} canWrite={canWrite} /></td></tr>)}</tbody></table></div>}
+          </th>)}</tr></thead>
+            <tbody>{historyRows.slice(0, 200).map(m => <tr key={m.id}>{visibleColumns.map(column => <td key={column}>{cells[column](m)}</td>)}</tr>)}</tbody>
+          </table></div>
           {!historyRows.length && <p className="empty">No hay movimientos en la perspectiva y ejercicio seleccionados.</p>}
           {historyRows.length > 200 && <p className="small-note">Vista preliminar: se muestran los 200 movimientos más recientes.</p>}
         </section>
