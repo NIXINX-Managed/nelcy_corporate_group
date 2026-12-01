@@ -212,13 +212,13 @@ service cloud.firestore {
             validCategoryForMovement(orgId, 'personal_expense', d.categoryId)) ||
           (d.kind == 'reimbursement' &&
             d.reimbursedMovementId is string &&
-            exists(movementDoc(orgId,d.reimbursedMovementId)) &&
-            get(movementDoc(orgId,d.reimbursedMovementId)).data.kind in ['cost','expense'] &&
-            get(movementDoc(orgId,d.reimbursedMovementId)).data.get('voided',false) == false &&
+            existsAfter(movementDoc(orgId,d.reimbursedMovementId)) &&
+            getAfter(movementDoc(orgId,d.reimbursedMovementId)).data.kind in ['cost','expense'] &&
+            getAfter(movementDoc(orgId,d.reimbursedMovementId)).data.get('voided',false) == false &&
             activeCompany(orgId,d.fromEntityId) && activePersonal(orgId,d.toEntityId) &&
-            get(movementDoc(orgId,d.reimbursedMovementId)).data.fromEntityId == d.fromEntityId &&
-            get(movementDoc(orgId,d.reimbursedMovementId)).data.get('paidByEntityId','') == d.toEntityId &&
-            get(movementDoc(orgId,d.reimbursedMovementId)).data.amountCents == d.amountCents &&
+            getAfter(movementDoc(orgId,d.reimbursedMovementId)).data.fromEntityId == d.fromEntityId &&
+            getAfter(movementDoc(orgId,d.reimbursedMovementId)).data.get('paidByEntityId','') == d.toEntityId &&
+            getAfter(movementDoc(orgId,d.reimbursedMovementId)).data.amountCents == d.amountCents &&
             d.categoryId == null && d.loanId == null && d.taxCents == 0) ||
           (d.kind == 'loan_repayment' && activeEntity(orgId, d.fromEntityId) &&
             activeEntity(orgId, d.toEntityId) && d.fromEntityId != d.toEntityId &&
@@ -278,7 +278,7 @@ service cloud.firestore {
         ]) &&
         d.kind == old.kind && d.loanId == old.loanId &&
         (!old.keys().hasAny(['paidByEntityId']) ||
-         !exists(movementDoc(orgId, 'reimb_' + movementId)) ||
+         !existsAfter(movementDoc(orgId, 'reimb_' + movementId)) ||
          (d.get('paidByEntityId','') == old.get('paidByEntityId','') &&
           d.amountCents == old.amountCents && d.fromEntityId == old.fromEntityId &&
           d.get('voided',false) == false)) &&
