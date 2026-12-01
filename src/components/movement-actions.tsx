@@ -37,6 +37,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
   const income = kind === "income";
   const outgoing = kind === "expense" || kind === "cost" || kind === "liability_payment" || kind === "personal_expense";
   const ordinary = income || kind === "cost" || kind === "expense" || kind === "personal_expense";
+  const computed = expenseAmounts(amount,net,taxAmount);
   const canEdit = canWrite && !movement.voided && editable.has(kind);
   const companyCustomers = customers.filter((c) => c.active && c.companyId === toId);
   const movementRef = doc(firebaseServices().db, "organizations", organizationId, "movements", movement.id);
