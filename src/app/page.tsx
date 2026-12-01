@@ -770,13 +770,15 @@ export default function Home() {
               } catch { setNotice("No se pudo descargar el reporte de gastos."); }
             }}>Exportar gastos a Excel</button>}
           <button type="button" aria-expanded={editingColumns} onClick={() => setEditingColumns(!editingColumns)}>Editar columnas</button>
-          {editingColumns && <fieldset><legend>Columnas visibles</legend>
+          {editingColumns && <fieldset className="column-picker"><legend>Columnas visibles</legend>
+            <div className="column-choices">
             {availableColumns.map(column => <label key={column}>
               <input type="checkbox" checked={visibleColumns.includes(column)}
                 disabled={visibleColumns.length === 1 && visibleColumns.includes(column)}
                 onChange={e => selectColumns(e.target.checked ? [...visibleColumns, column] : visibleColumns.filter(c => c !== column))} />
               {column}
             </label>)}
+            </div>
             <button type="button" onClick={() => selectColumns(defaults)}>Restablecer vista</button>
           </fieldset>}
           <div className="table-wrap" style={{ marginTop: "1.5rem" }}><table><thead><tr>{visibleColumns.map(column => <th key={column} scope="col" aria-sort={sort.column === column ? (sort.descending ? "descending" : "ascending") : undefined}>
