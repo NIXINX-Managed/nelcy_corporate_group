@@ -9,10 +9,14 @@ import { firebaseServices, organizationId } from "@/lib/firebase";
 
 type FieldType = "STRING" | "DATE" | "TIMESTAMP" | "INTEGER" | "BOOLEAN";
 type Field = { name: string; type: FieldType; mode: "NULLABLE" };
-type Dataset = "entities" | "categories" | "customers" | "movements" | "paymentAccounts" | "paymentMethods" | "movementTypes";
+type Dataset = "entities" | "categories" | "customers" | "movements" | "paymentAccounts" | "paymentMethods" | "movementTypes" | "suppliers";
 type RowValue = string | number | boolean | null;
 type DataRow = Record<string, RowValue>;
 const FIELDS: Record<Dataset, [string, FieldType][]> = {
+  suppliers: [
+    ["supplier_id","STRING"], ["name","STRING"], ["active","BOOLEAN"],
+    ["created_at_utc","TIMESTAMP"], ["created_by","STRING"], ["updated_at_utc","TIMESTAMP"], ["updated_by","STRING"],
+  ],
   paymentAccounts: [
     ["account_id","STRING"], ["company_id","STRING"], ["name","STRING"], ["active","BOOLEAN"],
     ["created_at_utc","TIMESTAMP"], ["created_by","STRING"], ["updated_at_utc","TIMESTAMP"], ["updated_by","STRING"],
@@ -42,7 +46,7 @@ const FIELDS: Record<Dataset, [string, FieldType][]> = {
   movements: [
     ["movement_id","STRING"], ["transaction_date","DATE"], ["movement_kind","STRING"],
     ["from_entity_id","STRING"], ["to_entity_id","STRING"], ["category_id","STRING"],
-    ["loan_id","STRING"], ["customer_id","STRING"], ["counterparty","STRING"], ["description","STRING"],
+    ["loan_id","STRING"], ["customer_id","STRING"], ["supplier_id","STRING"], ["counterparty","STRING"], ["description","STRING"],
     ["from_account_id","STRING"], ["to_account_id","STRING"], ["payment_method_id","STRING"], ["movement_type_id","STRING"],
     ["amount_cents","INTEGER"], ["tax_cents","INTEGER"], ["net_amount_cents","INTEGER"],
     ["currency_code","STRING"], ["created_at_utc","TIMESTAMP"], ["created_by","STRING"],
@@ -55,6 +59,7 @@ const META_FIELDS: [string,FieldType][] = [
   ["schema_version","STRING"], ["organization_id","STRING"], ["extracted_at_utc","TIMESTAMP"],
 ];
 const TABLE: Record<Dataset,string> = {
+  suppliers:"dim_supplier",
   paymentAccounts:"dim_payment_account", paymentMethods:"dim_payment_method", movementTypes:"dim_movement_type",
   entities:"dim_entity", categories:"dim_category", customers:"dim_customer", movements:"fact_movement",
 };
@@ -80,6 +85,9 @@ function makeRow(dataset: Dataset, snap: QueryDocumentSnapshot<DocumentData>, no
   const d = snap.data();
   const base: DataRow = { schema_version:"1", organization_id:organizationId, extracted_at_utc:now };
   switch (dataset) {
+    case "suppliers": return {...base,supplier_id:snap.id,name:str(d.name),active:bool(d.active),
+      created_at_utc:utc(d.createdAt),created_by:str(d.createdBy),
+      updated_at_utc:utc(d.updatedAt),updated_by:str(d.updatedBy)};
     case "paymentAccounts": return {...base,account_id:snap.id,company_id:str(d.companyId),name:str(d.name),
       active:bool(d.active),created_at_utc:utc(d.createdAt),created_by:str(d.createdBy),
       updated_at_utc:utc(d.updatedAt),updated_by:str(d.updatedBy)};
@@ -102,7 +110,7 @@ function makeRow(dataset: Dataset, snap: QueryDocumentSnapshot<DocumentData>, no
       const gross = integer(d.amountCents), tax = integer(d.taxCents);
       return { ...base, movement_id:snap.id, transaction_date:date(d.date),
         movement_kind:str(d.kind), from_entity_id:str(d.fromEntityId), to_entity_id:str(d.toEntityId),
-        category_id:str(d.categoryId), loan_id:str(d.loanId), customer_id:str(d.customerId),
+        category_id:str(d.categoryId), loan_id:str(d.loanId), customer_id:str(d.customerId), supplier_id:str(d.supplierId),
         from_account_id:str(d.fromAccountId),to_account_id:str(d.toAccountId),
         payment_method_id:str(d.paymentMethodId),movement_type_id:str(d.movementTypeId),
         counterparty:str(d.counterparty), description:str(d.description),
@@ -179,6 +187,7 @@ export function WarehouseExport() {
           <option value="entities">Empresas y personal (dim_entity)</option>
           <option value="categories">Conceptos (dim_category)</option>
           <option value="customers">Clientes (dim_customer)</option>
+          <option value="suppliers">Proveedores (dim_supplier)</option>
           <option value="paymentAccounts">Cuentas / fuentes (dim_payment_account)</option>
           <option value="paymentMethods">Métodos de pago (dim_payment_method)</option>
           <option value="movementTypes">Clasificaciones (dim_movement_type)</option>
