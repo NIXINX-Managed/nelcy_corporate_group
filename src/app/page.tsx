@@ -196,7 +196,7 @@ export default function Home() {
     return { label, ...profit, cash: list.reduce((sum, m) => sum + selectedCashDelta(m, selectedIds), 0) };
   }), [filteredMovements, selectedIds, year]);
   const categoryAnnual = useMemo(() => {
-    const result = new Map<string, { categoryId: string; kind: CategoryKind; values: number[]; total: number }>();
+    const result = new Map<string, { categoryId: string; kind: "income" | "cost" | "expense"; values: number[]; total: number }>();
     for (const m of filteredMovements) {
       if (!(m.kind === "income" || m.kind === "cost" || m.kind === "expense") || !m.categoryId) continue;
       const relevantId = m.kind === "income" ? m.toEntityId : m.fromEntityId;
@@ -508,6 +508,24 @@ export default function Home() {
             </tbody></table></div> : <p className="empty">Todavía no hay préstamos registrados.</p>}
           </section>
         </div>
+        <section className="panel">
+          <div className="panel-title"><h2>Nelcy Personal Expenses</h2><span>Gastos personales por mes, concepto y fuente · {year}</span></div>
+          <p className="small-note">Solo gastos personales. Los retiros de Cataleya y los reembolsos no se contabilizan aquí como gastos adicionales.</p>
+          <div className="stats-grid"><Stat label="Gastos personales del año" value={personalEntries.reduce((sum,m)=>sum+m.amountCents,0)} tone="amber"/></div>
+          <div className="table-wrap"><table><thead><tr><th>Mes</th><th>Total personal</th></tr></thead>
+            <tbody>{personalMonths.map(m=><tr key={m.label}><td>{m.label}</td><td>{centsToMoney(m.total)}</td></tr>)}</tbody></table></div>
+          <h3>Por concepto</h3>
+          <div className="table-wrap"><table><thead><tr><th>Concepto</th><th>Total</th></tr></thead><tbody>
+            {personalByCategory.map(([id,value])=><tr key={id}><td>{kindOf(id)}</td><td>{centsToMoney(value)}</td></tr>)}
+          </tbody></table></div>
+          <h3>Detalle y cuenta de origen</h3>
+          <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Persona</th><th>Concepto</th><th>Beneficiario</th><th>Cuenta</th><th>Importe</th></tr></thead>
+            <tbody>{personalEntries.map(m=><tr key={m.id}><td>{m.date}</td><td>{nameOf(m.fromEntityId)}</td>
+              <td>{kindOf(m.categoryId)}</td><td>{m.counterparty||"—"}</td>
+              <td>{paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—"}</td><td>{centsToMoney(m.amountCents)}</td></tr>)}</tbody>
+          </table></div>
+          {!personalEntries.length&&<p className="empty">Todavía no hay gastos personales registrados para este ejercicio.</p>}
+        </section>
         <p className="disclaimer">Indicadores gerenciales preliminares, no estados financieros certificados. El importe incluye impuestos y la rentabilidad excluye la porción de impuesto capturada. La variación de efectivo refleja movimientos registrados durante el período, no el saldo bancario disponible ni el flujo contable ajustado.</p>
       </>}
 
