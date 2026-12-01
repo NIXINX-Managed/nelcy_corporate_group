@@ -1,14 +1,20 @@
-import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType } from "@/lib/finance";
+import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType, Supplier } from "@/lib/finance";
 import { dollarsToCents, movementLabels } from "@/lib/finance";
 
 export const BULK_VERSION = "NELCY-LAYOUT-5";
 export const INCOME_LAYOUT_VERSION = "NELCY-LAYOUT-6";
+export const COST_EXPENSE_LAYOUT_VERSION = "NELCY-LAYOUT-7";
 const PREVIOUS_SCOPED_VERSION = "NELCY-LAYOUT-4";
 const PREVIOUS_BULK_VERSION = "NELCY-LAYOUT-3";
 const OLD_BULK_VERSION = "NELCY-LAYOUT-2";
 const scopedHeaders = (kind: MovementKind, version: string): string[] => {
   const prefix = ["Fecha (AAAA-MM-DD)", "Concepto"];
   if (version === PREVIOUS_SCOPED_VERSION) return [...prefix, "Importe total (CAD)", "Impuestos incluidos (CAD)", ...(kind === "income" ? ["Cliente (opcional)"] : []), "Contraparte / proveedor", "Observaciones"];
+  if (version === COST_EXPENSE_LAYOUT_VERSION) {
+    if (kind !== "cost" && kind !== "expense") throw new Error("La plantilla v7 corresponde a costos y gastos.");
+    const amountLabel = kind === "cost" ? "Costo antes de impuestos (CAD)" : "Gasto antes de impuestos (CAD)";
+    return [...prefix, amountLabel, "Total pagado (CAD)", "Proveedor (opcional)", "Observaciones"];
+  }
   if (version === INCOME_LAYOUT_VERSION) {
     if (kind !== "income") throw new Error("La versión 6 corresponde exclusivamente a ingresos.");
     return [...prefix, "Valor de venta antes de impuestos (CAD)", "Total cobrado (CAD)", "Cliente (opcional)", "Observaciones"];
@@ -29,6 +35,7 @@ const OLD_BULK_HEADERS = [
 ] as const;
 const PAYMENT_HEADERS = ["Cuenta origen (opcional)", "Cuenta destino (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
 const INCOME_PAYMENT_HEADERS = ["Cuenta de recepción (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
+const COST_PAYMENT_HEADERS = ["Cuenta de salida (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
 const HST_HEADER = "HST incluido (CAD) (opcional)";
 export const MAX_IMPORT_ROWS = 1000;
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -48,6 +55,7 @@ export type ImportableMovement = {
   taxCents: number;
   userFolio?: string;
   customerId?: string;
+  supplierId?: string;
   fromAccountId?: string;
   toAccountId?: string;
   paymentMethodId?: string;
@@ -151,9 +159,9 @@ function filenameDownload(data: BlobPart, filename: string) {
 }
 
 export async function downloadLayout(kind: MovementKind, entities: Entity[], categories: Category[], customers: Customer[], movements: Movement[], scopedEntityId = "",
-  accounts: PaymentAccount[] = [], methods: PaymentMethod[] = [], types: MovementType[] = []) {
+  accounts: PaymentAccount[] = [], methods: PaymentMethod[] = [], types: MovementType[] = [], suppliers: Supplier[] = []) {
   if (ordinaryKinds.includes(kind)) {
-    return downloadScopedLayout(kind, scopedEntityId, entities, categories, customers, accounts, methods, types);
+    return downloadScopedLayout(kind, scopedEntityId, entities, categories, customers, accounts, methods, types, suppliers);
   }
   const ExcelJS = await excelJs();
   const wb = new ExcelJS.Workbook();
@@ -239,7 +247,7 @@ export async function downloadLayout(kind: MovementKind, entities: Entity[], cat
 
 // Layout por empresa para operaciones ordinarias: no muestra columnas de otras operaciones.
 async function downloadScopedLayout(kind: MovementKind, entityId: string, entities: Entity[], categories: Category[], customers: Customer[],
-  accounts: PaymentAccount[], methods: PaymentMethod[], types: MovementType[]) {
+  accounts: PaymentAccount[], methods: PaymentMethod[], types: MovementType[], suppliers: Supplier[]) {
   const company = entities.find((e) => e.id === entityId && e.type === "company" && e.active);
   if (!company) throw new Error("Selecciona una compañía activa antes de descargar el layout.");
   const ExcelJS = await excelJs();
@@ -248,7 +256,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   const info = wb.addWorksheet("Instrucciones");
   info.columns = [{ width: 36 }, { width: 95 }];
   const instructions = [
-    ["Formato de importación", kind === "income" ? INCOME_LAYOUT_VERSION : BULK_VERSION], ["Tipo de operación", kind],
+    ["Formato de importación", kind === "income" ? INCOME_LAYOUT_VERSION : COST_EXPENSE_LAYOUT_VERSION], ["Tipo de operación", kind],
     ["ID empresa del layout", company.id], ["Empresa", company.name],
     ["Uso", "Esta plantilla registra movimientos únicamente en la empresa indicada. Para otra empresa descarga otra plantilla."],
     ["Fecha", "AAAA-MM-DD o fecha real de Excel."],
@@ -267,23 +275,25 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   const activeAccounts=accounts.filter(a=>a.active&&a.companyId===company.id);
   const activeMethods=methods.filter(m=>m.active);
   const activeTypes=types.filter(t=>t.active&&t.kind===kind);
+  const activeSuppliers=suppliers.filter(p=>p.active).sort((a,b)=>a.name.localeCompare(b.name));
   const clients = kind === "income" ? customers.filter((c)=>c.active && c.companyId===company.id).sort((a,b)=>a.name.localeCompare(b.name)) : [];
   const catalog = wb.addWorksheet("Catalogos");
-  catalog.columns = [{header:"Conceptos",width:56},{header:"Clientes de esta empresa",width:80},{header:"Cuentas",width:60},{header:"Formas de pago",width:52},{header:"Clasificaciones",width:54}];
-  for(let i=0;i<Math.max(cats.length,clients.length,activeAccounts.length,activeMethods.length,activeTypes.length);i++) catalog.addRow([
+  catalog.columns = [{header:"Conceptos",width:56},{header:"Clientes de esta empresa",width:80},{header:"Cuentas",width:60},{header:"Formas de pago",width:52},{header:"Clasificaciones",width:54},{header:"Proveedores frecuentes",width:56}];
+  for(let i=0;i<Math.max(cats.length,clients.length,activeAccounts.length,activeMethods.length,activeTypes.length,activeSuppliers.length);i++) catalog.addRow([
     cats[i] ? token(cats[i].id,cats[i].name):"",
     clients[i] ? customerToken(clients[i],entities):"",
     activeAccounts[i] ? token(activeAccounts[i].id,activeAccounts[i].name):"",
     activeMethods[i] ? token(activeMethods[i].id,activeMethods[i].name):"",
     activeTypes[i] ? token(activeTypes[i].id,activeTypes[i].name):"",
+    activeSuppliers[i] ? token(activeSuppliers[i].id,activeSuppliers[i].name):"",
   ]);
   catalog.getRow(1).font = {bold:true,color:{argb:"FFFFFFFF"}};
   catalog.getRow(1).fill = {type:"pattern",pattern:"solid",fgColor:{argb:"FF244C7D"}};
   const headers = kind === "income"
     ? [...scopedHeaders(kind, INCOME_LAYOUT_VERSION), ...INCOME_PAYMENT_HEADERS]
-    : [...scopedHeaders(kind, BULK_VERSION), HST_HEADER, ...PAYMENT_HEADERS];
+    : [...scopedHeaders(kind, COST_EXPENSE_LAYOUT_VERSION), HST_HEADER, ...COST_PAYMENT_HEADERS];
   const ws = wb.addWorksheet("Movimientos", {views:[{state:"frozen",ySplit:1}]});
-  const widths = kind === "income" ? [22,54,24,28,80,65,50,48,54] : [22,54,24,28,50,65,24,50,50,45,54];
+  const widths = kind === "income" ? [22,54,24,28,80,65,50,48,54] : [22,54,24,28,65,65,24,50,48,54];
   ws.columns = headers.map((header,i)=>({header,width:widths[i]}));
   ws.getRow(1).height=32;
   ws.getRow(1).font={bold:true,color:{argb:"FFFFFFFF"}};
@@ -294,6 +304,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   if(activeAccounts.length)wb.definedNames.add(`Catalogos!$C$2:$C${activeAccounts.length+1}`,"ListaCuentas");
   if(activeMethods.length)wb.definedNames.add(`Catalogos!$D$2:$D${activeMethods.length+1}`,"ListaMetodos");
   if(activeTypes.length)wb.definedNames.add(`Catalogos!$E$2:$E${activeTypes.length+1}`,"ListaTipos");
+  if(activeSuppliers.length)wb.definedNames.add(`Catalogos!$F$2:$F${activeSuppliers.length+1}`,"ListaProveedores");
   for (let row=2;row<=501;row++) {
     ws.getCell(row,1).numFmt="yyyy-mm-dd";
     ws.getCell(row,3).numFmt="#,##0.00";
@@ -301,14 +312,15 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
     if (cats.length) ws.getCell(row,2).dataValidation={type:"list",allowBlank:true,formulae:["ListaConceptos"],showErrorMessage:true,errorTitle:"Concepto inválido",error:"Selecciona un concepto del catálogo"};
     if (kind === "income" && clients.length) ws.getCell(row,5).dataValidation={type:"list",allowBlank:true,formulae:["ListaClientes"],showErrorMessage:true,errorTitle:"Cliente inválido",error:"Selecciona un cliente de esta empresa"};
     // Ingresos: solo la cuenta receptora. Costos y gastos conservan su layout v5.
-    const accountColumns = kind === "income" ? [7] : [8,9];
+    if (kind!=="income" && activeSuppliers.length)ws.getCell(row,5).dataValidation={type:"list",allowBlank:true,formulae:["ListaProveedores"]};
+    const accountColumns = kind === "income" ? [7] : [8];
     if(activeAccounts.length)for(const col of accountColumns)ws.getCell(row,col).dataValidation={type:"list",allowBlank:true,formulae:["ListaCuentas"]};
-    if(activeMethods.length)ws.getCell(row,kind==="income"?8:10).dataValidation={type:"list",allowBlank:true,formulae:["ListaMetodos"]};
-    if(activeTypes.length)ws.getCell(row,kind==="income"?9:11).dataValidation={type:"list",allowBlank:true,formulae:["ListaTipos"]};
+    if(activeMethods.length)ws.getCell(row,kind==="income"?8:9).dataValidation={type:"list",allowBlank:true,formulae:["ListaMetodos"]};
+    if(activeTypes.length)ws.getCell(row,kind==="income"?9:10).dataValidation={type:"list",allowBlank:true,formulae:["ListaTipos"]};
   }
   const data = await wb.xlsx.writeBuffer();
   const safeName = company.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").slice(0,35).replace(/^-|-$/g,"") || "empresa";
-  filenameDownload(new Uint8Array(data).slice().buffer,`nelcy_${kind}_${safeName}_layout_${kind==="income"?"v6":"v5"}.xlsx`);
+  filenameDownload(new Uint8Array(data).slice().buffer,`nelcy_${kind}_${safeName}_layout_${kind==="income"?"v6":"v7"}.xlsx`);
 }
 
 async function stableId(fields: string[]): Promise<string> {
@@ -324,13 +336,14 @@ const signature = (m: ImportableMovement | Movement) => {
   // Mantener exactamente la firma anterior cuando no hay cliente para no duplicar
   // movimientos sin folio ya importados con layouts v2.
   if (m.customerId) fields.push(m.customerId);
+  if (m.supplierId) fields.push("proveedor",m.supplierId);
   if (m.fromAccountId || m.toAccountId || m.paymentMethodId || m.movementTypeId)
     fields.push("pagos",m.fromAccountId??"",m.toAccountId??"",m.paymentMethodId??"",m.movementTypeId??"");
   return fields.join("\u001f");
 };
 
 export async function parseBulkFile(file: File, entities: Entity[], categories: Category[], customers: Customer[], existing: Movement[], orgId: string,
-  accounts: PaymentAccount[] = [], methods: PaymentMethod[] = [], types: MovementType[] = []) {
+  accounts: PaymentAccount[] = [], methods: PaymentMethod[] = [], types: MovementType[] = [], suppliers: Supplier[] = []) {
   if (file.size > MAX_IMPORT_BYTES) throw new Error("El archivo supera los 5 MB. Divide la carga en varios Excel.");
   if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Selecciona un archivo .xlsx generado con esta aplicación.");
   const ExcelJS = await excelJs();
@@ -339,13 +352,14 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const info = wb.getWorksheet("Instrucciones");
   const ws = wb.getWorksheet("Movimientos");
   const layoutVersion = info ? trimValue(info.getCell("B1").value) : "";
-  if (!ws || !info || ![INCOME_LAYOUT_VERSION, BULK_VERSION, PREVIOUS_SCOPED_VERSION, PREVIOUS_BULK_VERSION, OLD_BULK_VERSION].includes(layoutVersion)) {
+  if (!ws || !info || ![INCOME_LAYOUT_VERSION, COST_EXPENSE_LAYOUT_VERSION, BULK_VERSION, PREVIOUS_SCOPED_VERSION, PREVIOUS_BULK_VERSION, OLD_BULK_VERSION].includes(layoutVersion)) {
     throw new Error("Formato no reconocido. Descarga el layout de Nelcy y coloca allí tus registros.");
   }
   const kind = trimValue(info.getCell("B2").value) as MovementKind;
   if (!ALL_KINDS.includes(kind)) throw new Error("El tipo de movimiento del layout no es válido.");
-  const scoped = layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === PREVIOUS_SCOPED_VERSION;
+  const scoped = layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === PREVIOUS_SCOPED_VERSION;
   if (layoutVersion === INCOME_LAYOUT_VERSION && kind !== "income") throw new Error("La plantilla v6 solamente admite ingresos.");
+  if (layoutVersion === COST_EXPENSE_LAYOUT_VERSION && !["cost","expense"].includes(kind)) throw new Error("La plantilla v7 solamente admite costos y gastos.");
   const scopedCompany = scoped ? entities.find((e)=>e.id === trimValue(info.getCell("B3").value) && e.active && e.type === "company") : undefined;
   if (scoped && (!scopedCompany || !ordinaryKinds.includes(kind))) throw new Error("La empresa del layout no es válida o ya no está activa. Descarga una plantilla nueva.");
   const headers = scoped ? scopedHeaders(kind, layoutVersion) :
@@ -356,9 +370,10 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const hasHstColumn = scoped && kind!=="income" && trimValue(ws.getCell(1,headers.length+1).value)===HST_HEADER;
   const extraStart = headers.length + (hasHstColumn?1:0) + 1;
   const isNewIncomeLayout = layoutVersion === INCOME_LAYOUT_VERSION;
-  const paymentHeaders = isNewIncomeLayout ? INCOME_PAYMENT_HEADERS : PAYMENT_HEADERS;
+  const isNewCostLayout = layoutVersion === COST_EXPENSE_LAYOUT_VERSION;
+  const paymentHeaders = isNewIncomeLayout ? INCOME_PAYMENT_HEADERS : isNewCostLayout ? COST_PAYMENT_HEADERS : PAYMENT_HEADERS;
   const hasPayments = paymentHeaders.every((h,i)=>trimValue(ws.getCell(1,extraStart+i).value)===h);
-  if (isNewIncomeLayout && !hasPayments) throw new Error("La plantilla de ingresos v6 tiene columnas incompletas o renombradas.");
+  if ((isNewIncomeLayout || isNewCostLayout) && !hasPayments) throw new Error("La plantilla nueva tiene columnas incompletas o renombradas.");
   // Las plantillas históricas v2-v5 conservan exactamente su interpretación.
   if (ws.rowCount > MAX_IMPORT_ROWS + 1) throw new Error(`Máximo ${MAX_IMPORT_ROWS} filas por archivo. Divide la carga.`);
   const activeEntities = entities.filter((e)=>e.active);
@@ -377,7 +392,11 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   for (let row = 2; row <= ws.rowCount; row++) {
     const inputValues = Array.from({ length: headers.length }, (_, col) => ws.getCell(row, col+1).value);
     // Internamente mantener las posiciones de la versión 3, sin exponer columnas irrelevantes.
-    const values = isNewIncomeLayout ? [
+    const values = isNewCostLayout ? [
+      "", inputValues[0], scopedCompany?.id ?? "", "",
+      inputValues[1], inputValues[2], inputValues[3],
+      "", inputValues[4], inputValues[5], "",
+    ] : isNewIncomeLayout ? [
       "", inputValues[0], "", scopedCompany?.id ?? "",
       inputValues[1], inputValues[2], inputValues[3],
       inputValues[4], "", inputValues[5], "",
@@ -409,7 +428,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
     const category = pickByName(categoryText, categoriesOfKind);
     // En v5 se capturan subtotal/neto y total; las versiones anteriores
     // conservan el esquema de total e impuestos explícitos para no reinterpretar datos.
-    const modernAmounts = layoutVersion === BULK_VERSION || layoutVersion === INCOME_LAYOUT_VERSION;
+    const modernAmounts = layoutVersion === BULK_VERSION || layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION;
     const amountCents = modernAmounts ? moneyValue(values[6]) : moneyValue(values[5]);
     const hstText = hasHstColumn ? trimValue(ws.getCell(row,headers.length+1).value) : "";
     const hstExtraCents = hstText ? moneyValue(ws.getCell(row,headers.length+1).value) : 0;
@@ -423,17 +442,20 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
     const inputCounterparty = trimValue(values[oldLayout ? 7 : 8]);
     const description = trimValue(values[oldLayout ? 8 : 9]);
     const loanText = trimValue(values[oldLayout ? 9 : 10]);
+    const selectedSupplier = isNewCostLayout && inputCounterparty ? pickByName(inputCounterparty, suppliers.filter(p=>p.active)) : null;
     const selectedCustomer = kind === "income" && to
       ? customerFromText(customerText, to.id, customers, entities) : null;
-    const counterparty = selectedCustomer ? selectedCustomer.name : inputCounterparty;
+    const counterparty = selectedCustomer ? selectedCustomer.name : selectedSupplier ? selectedSupplier.name : inputCounterparty;
     if (customerText && kind !== "income") errors.push("El campo Cliente solo se utiliza para ingresos.");
     if (kind === "income" && customerText && !selectedCustomer) errors.push("Cliente inexistente, inactivo o de otra compañía. Revisa la Entidad destino y la pestaña Catalogos.");
     if (selectedCustomer && inputCounterparty && inputCounterparty.normalize("NFKC").trim().toLocaleLowerCase("es") !== selectedCustomer.name.normalize("NFKC").trim().toLocaleLowerCase("es")) {
       errors.push("La contraparte no coincide con el cliente elegido. Déjala vacía o escribe el nombre del cliente.");
     }
     const loan = loanFromText(loanText, existing);
-    const paymentTexts = !hasPayments ? ["","","",""] : isNewIncomeLayout
-      ? ["", ...INCOME_PAYMENT_HEADERS.map((_,i)=>trimValue(ws.getCell(row,extraStart+i).value))]
+    const paymentTexts = !hasPayments ? ["","","",""] : isNewIncomeLayout || isNewCostLayout
+      ? isNewIncomeLayout
+        ? ["", ...INCOME_PAYMENT_HEADERS.map((_,i)=>trimValue(ws.getCell(row,extraStart+i).value))]
+        : [trimValue(ws.getCell(row,extraStart).value),"",...COST_PAYMENT_HEADERS.slice(1).map((_,i)=>trimValue(ws.getCell(row,extraStart+i+1).value))]
       : PAYMENT_HEADERS.map((_,i)=>trimValue(ws.getCell(row,extraStart+i).value));
     const accountFrom = paymentTexts[0] ? pickByName(paymentTexts[0], accounts.filter(a=>a.companyId===from?.id)) : null;
     const accountTo = paymentTexts[1] ? pickByName(paymentTexts[1], accounts.filter(a=>a.companyId===to?.id)) : null;
@@ -481,6 +503,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
       loanId: kind === "loan_repayment" ? loan?.id ?? null : null,
       amountCents, taxCents, counterparty, description,
       ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
+      ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
       ...(accountFrom ? { fromAccountId: accountFrom.id } : {}),
       ...(accountTo ? { toAccountId: accountTo.id } : {}),
       ...(method ? { paymentMethodId: method.id } : {}),
