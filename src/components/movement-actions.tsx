@@ -7,7 +7,7 @@ import { centsToMoney, dollarsToCents, movementLabels, type Category, type Custo
 
 type Props = { movement: Movement; entities: Entity[]; categories: Category[]; customers: Customer[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; suppliers: Supplier[]; uid: string; canWrite: boolean };
 type AuditRow = { action: string; reason: string; createdBy: string; revision: number; before?: DocumentData; after?: DocumentData };
-const editable = new Set(["income", "cost", "expense", "transfer", "personal_draw", "account_transfer", "liability_payment"]);
+const editable = new Set(["income", "cost", "expense", "transfer", "personal_draw", "account_transfer", "liability_payment", "personal_expense"]);
 const textError = (e: unknown) => e instanceof Error ? e.message : "Error desconocido";
 
 export function MovementActions({ movement, entities, categories, customers, paymentAccounts, paymentMethods, movementTypes, suppliers, uid, canWrite }: Props) {
@@ -21,6 +21,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
   const [categoryId, setCategoryId] = useState(movement.categoryId ?? "");
   const [customerId, setCustomerId] = useState(movement.customerId ?? "");
   const [supplierId, setSupplierId] = useState(movement.supplierId ?? "");
+  const [paidByEntityId, setPaidByEntityId] = useState(movement.paidByEntityId ?? "");
   const [amount, setAmount] = useState((movement.amountCents / 100).toFixed(2));
   const [net, setNet] = useState(((movement.amountCents - movement.taxCents) / 100).toFixed(2));
   const [taxAmount, setTaxAmount] = useState((movement.taxCents/100).toFixed(2));
@@ -34,8 +35,8 @@ export function MovementActions({ movement, entities, categories, customers, pay
 
   const kind = movement.kind;
   const income = kind === "income";
-  const outgoing = kind === "expense" || kind === "cost" || kind === "liability_payment";
-  const ordinary = income || kind === "cost" || kind === "expense";
+  const outgoing = kind === "expense" || kind === "cost" || kind === "liability_payment" || kind === "personal_expense";
+  const ordinary = income || kind === "cost" || kind === "expense" || kind === "personal_expense";
   const canEdit = canWrite && !movement.voided && editable.has(kind);
   const companyCustomers = customers.filter((c) => c.active && c.companyId === toId);
   const movementRef = doc(firebaseServices().db, "organizations", organizationId, "movements", movement.id);
@@ -48,6 +49,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
     setCategoryId(movement.categoryId ?? "");
     setCustomerId(movement.customerId ?? "");
     setSupplierId(movement.supplierId ?? "");
+    setPaidByEntityId(movement.paidByEntityId ?? "");
     setAmount((movement.amountCents / 100).toFixed(2));
     setNet(((movement.amountCents - movement.taxCents) / 100).toFixed(2));
     setTaxAmount((movement.taxCents / 100).toFixed(2));
@@ -81,6 +83,13 @@ export function MovementActions({ movement, entities, categories, customers, pay
       if ((income && !toId) || (outgoing && !fromId) || (!ordinary && (!fromId || (!outgoing && !toId) || (fromId === toId && kind!=="account_transfer")) )) { setNotice("Selecciona las entidades correctas."); return; }
       if (ordinary && !categories.some((c) => c.id === categoryId && c.kind === kind && c.active)) { setNotice("Selecciona un concepto activo de la misma clasificación."); return; }
       if(kind==="account_transfer" && (fromId!==toId || !fromAccountId || !toAccountId || fromAccountId===toAccountId)) {setNotice("Selecciona dos cuentas distintas dentro de la misma empresa.");return;}
+      if(kind==="personal_expense" && entities.find(e=>e.id===fromId)?.type!=="personal"){
+        setNotice("Un gasto personal requiere una entidad personal.");return;
+      }
+      if((kind==="cost"||kind==="expense") && paidByEntityId &&
+        (!entities.some(e=>e.id===paidByEntityId&&e.type==="personal")||Boolean(fromAccountId))){
+        setNotice("No puedes descontar también una cuenta empresarial cuando pagó otra persona.");return;
+      }
       if (kind === "personal_draw" && !(entities.find((e)=>e.id === fromId && e.type === "company") && entities.find((e)=>e.id === toId && e.type === "personal"))) { setNotice("El retiro debe salir de una empresa hacia el ámbito personal."); return; }
       if (kind === "income" && customerId && !companyCustomers.some((c)=>c.id === customerId)) { setNotice("El cliente debe estar activo y pertenecer a la empresa destino."); return; }
       if (supplierId && (!(kind === "expense" || kind === "cost") || !suppliers.some(p=>p.id===supplierId && (p.active || p.id===movement.supplierId)))) { setNotice("Proveedor inválido para este movimiento."); return; }
@@ -115,6 +124,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
           description: description.trim(),
           ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
           ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
+          ...((kind==="cost"||kind==="expense")&&paidByEntityId?{paidByEntityId}:{}),
           ...(fromAccountId ? { fromAccountId } : {}),
           ...(toAccountId ? { toAccountId } : {}),
           ...(paymentMethodId ? { paymentMethodId } : {}),
@@ -125,6 +135,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
         if (action === "edit") {
           if (!selectedCustomer && before.customerId) delete after.customerId;
           if (!selectedSupplier && before.supplierId) delete after.supplierId;
+          if (!paidByEntityId && before.paidByEntityId) delete after.paidByEntityId;
           if (!fromAccountId) delete after.fromAccountId;
           if (!toAccountId) delete after.toAccountId;
           if (!paymentMethodId) delete after.paymentMethodId;
@@ -169,20 +180,26 @@ export function MovementActions({ movement, entities, categories, customers, pay
                 <option value="">Proveedor ocasional / texto libre</option>
                 {suppliers.filter(p=>p.active||p.id===supplierId).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
               </select></label>}
+            {(kind==="cost"||kind==="expense")&&<label>¿Quién pagó originalmente?
+              <select value={paidByEntityId} onChange={e=>{setPaidByEntityId(e.target.value);setFromAccountId("");}}>
+                <option value="">Fondos de la empresa</option>
+                {entities.filter(e=>e.type==="personal"&&e.active).map(e=><option key={e.id} value={e.id}>{e.name} (adelanto por reembolsar)</option>)}
+              </select>
+            </label>}
             {income && <label>Valor de venta antes de impuestos CAD
               <input inputMode="decimal" value={net} onChange={(e)=>setNet(e.target.value)} /></label>}
             <label>{income ? "Total cobrado CAD" : outgoing ? "Total pagado CAD" : "Importe total CAD"}
               <input inputMode="decimal" value={amount} onChange={(e)=>setAmount(e.target.value)} /></label>
             {(kind==="cost"||kind==="expense") && <label>HST incluido en el total CAD (opcional)
               <input inputMode="decimal" value={taxAmount} onChange={e=>setTaxAmount(e.target.value)} placeholder="0.00"/></label>}
-            {ordinary && <div className="calculated-tax" role="status">
+            {(income||kind==="cost"||kind==="expense") && <div className="calculated-tax" role="status">
               <span>{income ? "Impuestos calculados automáticamente" : "Subtotal = total − HST"}</span>
               <strong>{income
                 ? Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(net)) && dollarsToCents(amount) >= dollarsToCents(net) && dollarsToCents(net) > 0
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(net)):"—"
                 : Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(taxAmount.trim()||"0")) && dollarsToCents(amount)>dollarsToCents(taxAmount.trim()||"0")
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(taxAmount.trim()||"0")):"—"}</strong></div>}
-            {!income && <label>Cuenta de salida
+            {!income && !paidByEntityId && <label>Cuenta de salida
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
               {paymentAccounts.filter(a=>a.companyId===fromId&&(a.active||a.id===fromAccountId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
             </label>}
@@ -198,7 +215,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
               <select value={movementTypeId} onChange={e=>setMovementTypeId(e.target.value)}><option value="">Sin clasificación adicional</option>
               {movementTypes.filter(t=>t.kind===kind&&(t.active||t.id===movementTypeId)).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
             </label>
-            <label>{income ? "Referencia libre del ingreso" : kind==="cost"||kind==="expense" ? "Proveedor ocasional" : "Contraparte"}<input maxLength={160} disabled={Boolean(income&&customerId || (supplierId&&(kind==="cost"||kind==="expense")))} value={income && customerId ? companyCustomers.find((c)=>c.id===customerId)?.name ?? "" : supplierId ? suppliers.find(p=>p.id===supplierId)?.name ?? "" : counterparty} onChange={(e)=>setCounterparty(e.target.value)} /></label>
+            <label>{income ? "Referencia libre del ingreso" : kind==="cost"||kind==="expense" ? "Proveedor ocasional" : kind==="personal_expense"?"Beneficiario personal":"Contraparte"}<input maxLength={160} disabled={Boolean(income&&customerId || (supplierId&&(kind==="cost"||kind==="expense")))} value={income && customerId ? companyCustomers.find((c)=>c.id===customerId)?.name ?? "" : supplierId ? suppliers.find(p=>p.id===supplierId)?.name ?? "" : counterparty} onChange={(e)=>setCounterparty(e.target.value)} /></label>
             <label className="wide">Observaciones<input maxLength={500} value={description} onChange={(e)=>setDescription(e.target.value)} /></label>
           </div>
           <label className="movement-reason">Motivo obligatorio de la corrección o anulación<textarea value={reason} onChange={(e)=>setReason(e.target.value)} maxLength={400} rows={2} placeholder="Describe por qué se modifica este registro" /></label>
@@ -224,6 +241,7 @@ function snapshotFields(d: DocumentData) {
     counterparty: d.counterparty ?? "", description: d.description ?? "",
     amountCents: d.amountCents, taxCents: d.taxCents,
     customerId: d.customerId ?? "", supplierId: d.supplierId ?? "",
+    paidByEntityId: d.paidByEntityId ?? "", reimbursedMovementId: d.reimbursedMovementId ?? "",
     fromAccountId: d.fromAccountId ?? "", toAccountId: d.toAccountId ?? "",
     paymentMethodId: d.paymentMethodId ?? "", movementTypeId: d.movementTypeId ?? "",
     voided: d.voided ?? false,
