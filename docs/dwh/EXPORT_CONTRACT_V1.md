@@ -172,3 +172,19 @@ de `main`. La vista de producción NIXINX es
 No se modifican datos existentes por la publicación de reglas.
 Todas las pruebas de escritura Firestore con usuario autorizado
 deben confirmarse después del despliegue antes de declarar GO-LIVE.
+
+
+---
+
+## Addendum operativo (30 noviembre 2026) — Proveedores de gastos y layouts específicos
+
+- **Income v6**: `NELCY-LAYOUT-6`; en las plantillas nuevas de ingresos no se solicita `Contraparte/Proveedor` ni `Cuenta origen`. Cliente opcional para ingresos no vinculados a clientes (GIC, rides, comisiones del 3%), y cuenta receptora opcional por transacción.
+- **Cost/Expense v7**: `NELCY-LAYOUT-7`; `Proveedor (opcional)` admite un proveedor existente (se conserva su ID) o texto de proveedor ocasional. Se solicita cuenta de salida, nunca cuenta destino. Captura valor antes de impuestos y total; HST opcional y validado contra la diferencia cuando se captura.
+- **Compatibilidad**: la importación de las plantillas históricas v2, v3, v4 y v5 permanece vigente, con sus encabezados y significado anterior; no alterar archivos ya preparados ni regenerar IDs históricos.
+- **Catálogo**: `organizations/{organizationId}/suppliers/{supplierId}`, compartido por las empresas de la organización; nombre, estado y metadatos de creación/edición, sin borrar referencias de movimientos existentes. No es un nuevo tenant ni acceso.
+- **Movimientos**: campo opcional `supplierId` solo para `cost`/`expense`. Conservar `counterparty` como texto snapshot para lectura y compatibilidad histórica; no usar el proveedor para inferir la compañía propietaria del pago.
+- **BigQuery**: nueva `dim_supplier` (`supplier_id` PK por organización); `fact_movement.supplier_id` opcional para relacionarla, sin duplicar el movimiento. Contrato de exportación manual y schema actual siguen siendo aditivos, no existe sincronización automática.
+- **Seguridad**: nuevas colecciones y el ID opcional necesitan publicar el cambio a `firestore.production.rules`, que mantiene el lease de NIXINX Control; el archivo legado `firestore.rules` no sustituye la versión protegida.
+- **Gobernanza**: los casos de deuda, reembolso, gastos personales y fuente de fondos compartida esperan clasificación confirmada. No confundir ingresos bancarios con titularidad contable ni convertir importes `$3,000` en reglas de negocio.
+
+El PR de esta actualización permanece en draft hasta CI exacto, revisión independiente y validación del cambio de reglas con la licencia de Control activa. No se autoriza un deploy de producción por la sola aprobación de las plantillas.
