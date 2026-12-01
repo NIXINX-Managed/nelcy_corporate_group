@@ -2,8 +2,9 @@ export type EntityType = "company" | "personal";
 export type MovementKind =
   | "income" | "cost" | "expense" | "transfer"
   | "loan" | "loan_repayment" | "personal_draw"
-  | "account_transfer" | "liability_payment";
-export type CategoryKind = "income" | "cost" | "expense";
+  | "account_transfer" | "liability_payment"
+  | "personal_expense" | "reimbursement";
+export type CategoryKind = "income" | "cost" | "expense" | "personal_expense";
 export type UserRole = "admin" | "editor" | "viewer";
 
 export interface Entity {
@@ -74,6 +75,8 @@ export interface Movement {
   userFolio?: string;
   customerId?: string;
   supplierId?: string;
+  paidByEntityId?: string;
+  reimbursedMovementId?: string;
   fromAccountId?: string;
   toAccountId?: string;
   paymentMethodId?: string;
@@ -89,10 +92,12 @@ export const movementLabels: Record<MovementKind, string> = {
   loan_repayment: "Abono a préstamo",
   personal_draw: "Retiro para uso personal",
   account_transfer: "Retiro / traspaso entre cuentas propias",
-  liability_payment: "Pago de obligación / pasivo",
+  liability_payment: "Pago de impuestos / obligación gubernamental",
+  personal_expense: "Nelcy Personal Expenses",
+  reimbursement: "Reembolso de gasto adelantado",
 };
 export const categoriesLabels: Record<CategoryKind, string> = {
-  income: "Ingresos", cost: "Costos", expense: "Gastos",
+  income: "Ingresos", cost: "Costos", expense: "Gastos", personal_expense: "Gastos personales",
 };
 
 export function centsToMoney(cents: number): string {
@@ -114,7 +119,11 @@ export function dollarsToCents(raw: string): number {
 
 export function selectedCashDelta(m: Movement, selectedIds: Set<string>): number {
   if (m.voided) return 0;
-  const outgoing = m.fromEntityId && selectedIds.has(m.fromEntityId) ? m.amountCents : 0;
+  // Cuando una persona anticipa dinero para cubrir un gasto empresarial,
+  // el gasto afecta el resultado de la empresa, pero NO su caja hasta el reembolso.
+  const actualPayer = (m.kind === "cost" || m.kind === "expense") && m.paidByEntityId
+    ? m.paidByEntityId : m.fromEntityId;
+  const outgoing = actualPayer && selectedIds.has(actualPayer) ? m.amountCents : 0;
   const incoming = m.toEntityId && selectedIds.has(m.toEntityId) ? m.amountCents : 0;
   return incoming - outgoing;
 }
