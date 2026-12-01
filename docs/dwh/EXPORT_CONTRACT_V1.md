@@ -220,3 +220,10 @@ de un adelanto ya reembolsado. La interfaz y las reglas deben estar sincronizada
 El diseño de exportación **no** equivale a sincronización diaria BigQuery,
 ni a aprobación fiscal de tratamiento HST. El proceso automático de ingestión
 a un DW de cada cliente sigue siendo un proyecto separado.
+
+## Corporate personal expense paid by Cataleya TD — additive contract 2026-12-01
+
+A `personal_expense` can be paid directly from the **TD account owned by Cataleya** while still being attributed to Nelcy Personal Expenses. In these records:
+`from_entity_id` identifies the **personal beneficiary** (Nelcy), `from_account_id` identifies the **Cataleya-owned TD** account and new nullable `funding_entity_id` identifies the **cash owner (Cataleya)**. Cash variance is assigned once to `funding_entity_id`, not `from_entity_id`. No expense is booked in Cataleya's operational profitability; this is personal use/withdrawal of business cash, and should not be represented by a second `personal_draw` event.
+
+The new Excel layout `NELCY-SPECIAL-PERSONAL-2` adds no extra columns; it renames the source to **Cuenta de salida** and permits Cataleya TD only. Older v1 layouts, with their original personal-account source semantics, remain importable. No retroactive data mutation; no change to the Engine or automatic DW ingestion.
