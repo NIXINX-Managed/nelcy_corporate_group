@@ -63,7 +63,7 @@ service cloud.firestore {
       let account = get(paymentAccountDoc(orgId, accountId)).data;
       let owner = get(entityDoc(orgId, fundingEntityId)).data;
       return fundingEntityId is string && accountId is string &&
-        account.companyId == fundingEntityId && account.name == 'TD' &&
+        account.companyId == fundingEntityId && account.name == 'TD' && account.active == true &&
         owner.active == true && owner.type == 'company' &&
         owner.name in ['Cataleya','Cataleia'];
     }
