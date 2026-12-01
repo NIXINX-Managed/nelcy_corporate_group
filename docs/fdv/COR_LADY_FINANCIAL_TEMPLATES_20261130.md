@@ -29,3 +29,18 @@
 ## Gates FDV
 
 Rama aislada → PR Draft → CI de regresión, ESLint y Next build + prueba de reglas de Firestore en emulador → revisión independiente de SHA exacto + diff/base/rollback → actualización de reglas `firestore.production.rules` bajo autorización → pruebas positivas/negativas de acceso y escritura → decisión de merge y deployment verificable READY del host exacto. **No declarar publicado mientras permanezca draft.**
+
+## Extensión de implementación — 30 noviembre 2026, 20:xx America/Toronto
+
+**Se amplía el mismo PR #12 (draft)** con las funciones que no estaban implementadas en el primer corte, sin tocar Control ni la producción actual:
+
+- **Impuestos**: `NELCY-SPECIAL-TAX-1` separado de préstamos, operación técnica `liability_payment`, beneficiario y concepto explícitos. HST de un pago de pasivo no se suma otra vez al costo operacional.
+- **Abonos de préstamos**: `NELCY-SPECIAL-LOAN-1` vincula siempre `loanId` a préstamo vigente, invierte origen/destino y comprueba saldo registrado, sin tratar el abono como gasto. No añade un segundo registro por cada entidad.
+- **Nelcy Personal Expenses**: `personal_expense`, categorías independientes `personal_expense`, acceso por entidad de tipo personal y fuente bancaria personal. Dashboard muestra total anual, mes, categoría y detalle; sin mezclarlos con `profitability` empresarial. Plantilla `NELCY-SPECIAL-PERSONAL-1`. Se sugieren Utilities, Mortgage, Insurance y otros conceptos solo por acción explícita.
+- **Adelantos y reembolsos**: si una persona paga un costo/gasto de empresa con fondos propios, se guarda `paidByEntityId`; su efecto en la rentabilidad corresponde a la empresa, pero el efectivo sale de la persona. El reembolso empresarial se guarda como **un solo documento** `reimb_<originalId>` con `reimbursedMovementId`, solo por el importe original completo y a la persona original; no se vuelve a reconocer el gasto. Plantilla `NELCY-SPECIAL-REIMB-1`. Reembolsos parciales o sin factura original explícita **no quedan autorizados** en este alcance y no se deben inferir.
+- Los catálogos de cuentas admiten entidad personal mediante el campo histórico `companyId` (semántica de propietario de cuenta), conservando registros existentes. No cambia tenant ni gobierno de licencias.
+- La edición auditada admite gasto personal y conserva `paidByEntityId`. Un gasto ya reembolsado no puede ser anulado o cambiar de pagador/importe como si el reembolso no existiera. El `reimbursement` no se puede editar/anuLar desde el cliente.
+- **DWH**: se exportan `paid_by_entity_id` y `reimbursed_movement_id` en `fact_movement` por movimiento único, sin otra tabla de facturación. Solo contrato de exportación manual.
+- Plantillas históricas v2–v5 continúan aceptadas sin cambios. La importación de préstamos no ofrece garantía de bloqueo de sobreabonos bajo concurrencia; antes de dar GO-LIVE debe validarse ese riesgo.
+
+**Puertas FDV aún pendientes:** prueba de reglas positiva/negativa con identidad autorizada, CI y revisión independiente de SHA exacto, validación manual de XLSX, publicación controlada de las nuevas reglas de Firebase y despliegue del frontend. No afirmar que lo anterior está en producción.
