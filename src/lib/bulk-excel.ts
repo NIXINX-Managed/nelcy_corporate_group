@@ -5,12 +5,17 @@ import { downloadSpecialLayout, isSpecialKind, isSpecialVersion, parseSpecialWor
 export const BULK_VERSION = "NELCY-LAYOUT-5";
 export const INCOME_LAYOUT_VERSION = "NELCY-LAYOUT-6";
 export const COST_EXPENSE_LAYOUT_VERSION = "NELCY-LAYOUT-7";
+const EXPENSE_LAYOUT_VERSION = "NELCY-LAYOUT-8";
 const PREVIOUS_SCOPED_VERSION = "NELCY-LAYOUT-4";
 const PREVIOUS_BULK_VERSION = "NELCY-LAYOUT-3";
 const OLD_BULK_VERSION = "NELCY-LAYOUT-2";
 const scopedHeaders = (kind: MovementKind, version: string): string[] => {
   const prefix = ["Fecha (AAAA-MM-DD)", "Concepto"];
   if (version === PREVIOUS_SCOPED_VERSION) return [...prefix, "Importe total (CAD)", "Impuestos incluidos (CAD)", ...(kind === "income" ? ["Cliente (opcional)"] : []), "Contraparte / proveedor", "Observaciones"];
+  if (version === EXPENSE_LAYOUT_VERSION) {
+    if (kind !== "expense") throw new Error("La plantilla v8 corresponde a gastos.");
+    return ["Fecha", "Categoría", "Gasto antes de impuestos (CAD)", "Valor", "Proveedor (opcional)", "Descripción del gasto"];
+  }
   if (version === COST_EXPENSE_LAYOUT_VERSION) {
     if (kind !== "cost" && kind !== "expense") throw new Error("La plantilla v7 corresponde a costos y gastos.");
     const amountLabel = kind === "cost" ? "Costo antes de impuestos (CAD)" : "Gasto antes de impuestos (CAD)";
@@ -37,6 +42,7 @@ const OLD_BULK_HEADERS = [
 const PAYMENT_HEADERS = ["Cuenta origen (opcional)", "Cuenta destino (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
 const INCOME_PAYMENT_HEADERS = ["Cuenta de recepción (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
 const COST_PAYMENT_HEADERS = ["Cuenta de salida (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)", "Pagado por persona (opcional)"] as const;
+const EXPENSE_PAYMENT_HEADERS = ["Fuente de pago", ...COST_PAYMENT_HEADERS.slice(1)];
 const HST_HEADER = "HST incluido (CAD) (opcional)";
 export const MAX_IMPORT_ROWS = 1000;
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -262,8 +268,9 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   wb.creator = "Nelcy Corporate Group";
   const info = wb.addWorksheet("Instrucciones");
   info.columns = [{ width: 36 }, { width: 95 }];
+  const layoutVersion = kind === "income" ? INCOME_LAYOUT_VERSION : kind === "expense" ? EXPENSE_LAYOUT_VERSION : COST_EXPENSE_LAYOUT_VERSION;
   const instructions = [
-    ["Formato de importación", kind === "income" ? INCOME_LAYOUT_VERSION : COST_EXPENSE_LAYOUT_VERSION], ["Tipo de operación", kind],
+    ["Formato de importación", layoutVersion], ["Tipo de operación", kind],
     ["ID empresa del layout", company.id], ["Empresa", company.name],
     ["Uso", "Esta plantilla registra movimientos únicamente en la empresa indicada. Para otra empresa descarga otra plantilla."],
     ["Fecha", "AAAA-MM-DD o fecha real de Excel."],
@@ -300,7 +307,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   catalog.getRow(1).fill = {type:"pattern",pattern:"solid",fgColor:{argb:"FF244C7D"}};
   const headers = kind === "income"
     ? [...scopedHeaders(kind, INCOME_LAYOUT_VERSION), ...INCOME_PAYMENT_HEADERS]
-    : [...scopedHeaders(kind, COST_EXPENSE_LAYOUT_VERSION), HST_HEADER, ...COST_PAYMENT_HEADERS];
+    : [...scopedHeaders(kind, layoutVersion), HST_HEADER, ...(kind === "expense" ? EXPENSE_PAYMENT_HEADERS : COST_PAYMENT_HEADERS)];
   const ws = wb.addWorksheet("Movimientos", {views:[{state:"frozen",ySplit:1}]});
   const widths = kind === "income" ? [22,54,24,28,80,65,50,48,54] : [22,54,24,28,65,65,24,50,48,54,58];
   ws.columns = headers.map((header,i)=>({header,width:widths[i]}));
@@ -331,7 +338,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   }
   const data = await wb.xlsx.writeBuffer();
   const safeName = company.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").slice(0,35).replace(/^-|-$/g,"") || "empresa";
-  filenameDownload(new Uint8Array(data).slice().buffer,`nelcy_${kind}_${safeName}_layout_${kind==="income"?"v6":"v7"}.xlsx`);
+  filenameDownload(new Uint8Array(data).slice().buffer,`nelcy_${kind}_${safeName}_layout_${kind==="income"?"v6":kind==="expense"?"v8":"v7"}.xlsx`);
 }
 
 async function stableId(fields: string[]): Promise<string> {
@@ -365,7 +372,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const info = wb.getWorksheet("Instrucciones");
   const ws = wb.getWorksheet("Movimientos");
   const layoutVersion = info ? trimValue(info.getCell("B1").value) : "";
-  if (!ws || !info || ![INCOME_LAYOUT_VERSION, COST_EXPENSE_LAYOUT_VERSION, BULK_VERSION, PREVIOUS_SCOPED_VERSION, PREVIOUS_BULK_VERSION, OLD_BULK_VERSION, LEGACY_PERSONAL_LAYOUT, ...Object.values(SPECIAL_TEMPLATES)].includes(layoutVersion)) {
+  if (!ws || !info || ![EXPENSE_LAYOUT_VERSION, INCOME_LAYOUT_VERSION, COST_EXPENSE_LAYOUT_VERSION, BULK_VERSION, PREVIOUS_SCOPED_VERSION, PREVIOUS_BULK_VERSION, OLD_BULK_VERSION, LEGACY_PERSONAL_LAYOUT, ...Object.values(SPECIAL_TEMPLATES)].includes(layoutVersion)) {
     throw new Error("Formato no reconocido. Descarga el layout de Nelcy y coloca allí tus registros.");
   }
   const kind = trimValue(info.getCell("B2").value) as MovementKind;
@@ -374,7 +381,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
     return parseSpecialWorkbook(wb,kind as SpecialKind,entities,categories,accounts,methods,existing,orgId);
   }
   if (!ALL_KINDS.includes(kind)) throw new Error("El tipo de movimiento del layout no es válido.");
-  const scoped = layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === PREVIOUS_SCOPED_VERSION;
+  const scoped = layoutVersion === EXPENSE_LAYOUT_VERSION || layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === PREVIOUS_SCOPED_VERSION;
   if (layoutVersion === INCOME_LAYOUT_VERSION && kind !== "income") throw new Error("La plantilla v6 solamente admite ingresos.");
   if (layoutVersion === COST_EXPENSE_LAYOUT_VERSION && !["cost","expense"].includes(kind)) throw new Error("La plantilla v7 solamente admite costos y gastos.");
   const scopedCompany = scoped ? entities.find((e)=>e.id === trimValue(info.getCell("B3").value) && e.active && e.type === "company") : undefined;
@@ -387,8 +394,8 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const hasHstColumn = scoped && kind!=="income" && trimValue(ws.getCell(1,headers.length+1).value)===HST_HEADER;
   const extraStart = headers.length + (hasHstColumn?1:0) + 1;
   const isNewIncomeLayout = layoutVersion === INCOME_LAYOUT_VERSION;
-  const isNewCostLayout = layoutVersion === COST_EXPENSE_LAYOUT_VERSION;
-  const paymentHeaders = isNewIncomeLayout ? INCOME_PAYMENT_HEADERS : isNewCostLayout ? COST_PAYMENT_HEADERS : PAYMENT_HEADERS;
+  const isNewCostLayout = layoutVersion === COST_EXPENSE_LAYOUT_VERSION || layoutVersion === EXPENSE_LAYOUT_VERSION;
+  const paymentHeaders = isNewIncomeLayout ? INCOME_PAYMENT_HEADERS : layoutVersion === EXPENSE_LAYOUT_VERSION ? EXPENSE_PAYMENT_HEADERS : isNewCostLayout ? COST_PAYMENT_HEADERS : PAYMENT_HEADERS;
   const hasPayments = (isNewCostLayout?paymentHeaders.slice(0,3):paymentHeaders).every((h,i)=>trimValue(ws.getCell(1,extraStart+i).value)===h);
   const hasFundingColumn = isNewCostLayout && trimValue(ws.getCell(1,extraStart+3).value)===COST_PAYMENT_HEADERS[3];
   if ((isNewIncomeLayout || isNewCostLayout) && !hasPayments) throw new Error("La plantilla nueva tiene columnas incompletas o renombradas.");
@@ -454,7 +461,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
     const category = pickByName(categoryText, categoriesOfKind);
     // En v5 se capturan subtotal/neto y total; las versiones anteriores
     // conservan el esquema de total e impuestos explícitos para no reinterpretar datos.
-    const modernAmounts = layoutVersion === BULK_VERSION || layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION;
+    const modernAmounts = layoutVersion === EXPENSE_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION;
     const amountCents = modernAmounts ? moneyValue(values[6]) : moneyValue(values[5]);
     const hstText = hasHstColumn ? trimValue(ws.getCell(row,headers.length+1).value) : "";
     const hstExtraCents = hstText ? moneyValue(ws.getCell(row,headers.length+1).value) : 0;
@@ -571,4 +578,19 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   }
   if (!rows.length) throw new Error("No hay movimientos para importar. Completa al menos una fila del Excel.");
   return { kind, rows, totalCents };
+}
+
+
+export async function downloadExpenseReport(columns: string[], rows: (string | number)[][]) {
+  const ExcelJS = await excelJs();
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Gastos");
+  sheet.columns = columns.map(header => ({ header, width: header === "Descripción del gasto" ? 60 : 25 }));
+  sheet.addRows(rows);
+  for (const label of ["Valor", "HST"]) {
+    const index = columns.indexOf(label);
+    if (index >= 0) sheet.getColumn(index + 1).numFmt = '"$"#,##0.00';
+  }
+  sheet.getRow(1).font = { bold: true };
+  filenameDownload(await workbook.xlsx.writeBuffer() as BlobPart, "Reporte_Gastos.xlsx");
 }
