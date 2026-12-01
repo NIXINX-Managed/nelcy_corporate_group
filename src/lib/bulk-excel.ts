@@ -1,6 +1,6 @@
 import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType, Supplier } from "@/lib/finance";
 import { dollarsToCents, movementLabels } from "@/lib/finance";
-import { downloadSpecialLayout, isSpecialKind, isSpecialVersion, parseSpecialWorkbook, SPECIAL_TEMPLATES, type SpecialKind } from "@/lib/special-excel";
+import { downloadSpecialLayout, isSpecialKind, isSpecialVersion, parseSpecialWorkbook, SPECIAL_TEMPLATES, LEGACY_PERSONAL_LAYOUT, type SpecialKind } from "@/lib/special-excel";
 
 export const BULK_VERSION = "NELCY-LAYOUT-5";
 export const INCOME_LAYOUT_VERSION = "NELCY-LAYOUT-6";
@@ -58,6 +58,7 @@ export type ImportableMovement = {
   customerId?: string;
   supplierId?: string;
   paidByEntityId?: string;
+  fundingEntityId?: string;
   reimbursedMovementId?: string;
   fromAccountId?: string;
   toAccountId?: string;
@@ -348,6 +349,7 @@ const signature = (m: ImportableMovement | Movement) => {
   if (m.customerId) fields.push(m.customerId);
   if (m.supplierId) fields.push("proveedor",m.supplierId);
   if (m.paidByEntityId) fields.push("adelanto",m.paidByEntityId);
+  if (m.fundingEntityId) fields.push("fuente corporativa",m.fundingEntityId);
   if (m.fromAccountId || m.toAccountId || m.paymentMethodId || m.movementTypeId)
     fields.push("pagos",m.fromAccountId??"",m.toAccountId??"",m.paymentMethodId??"",m.movementTypeId??"");
   return fields.join("\u001f");
@@ -363,7 +365,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const info = wb.getWorksheet("Instrucciones");
   const ws = wb.getWorksheet("Movimientos");
   const layoutVersion = info ? trimValue(info.getCell("B1").value) : "";
-  if (!ws || !info || ![INCOME_LAYOUT_VERSION, COST_EXPENSE_LAYOUT_VERSION, BULK_VERSION, PREVIOUS_SCOPED_VERSION, PREVIOUS_BULK_VERSION, OLD_BULK_VERSION, ...Object.values(SPECIAL_TEMPLATES)].includes(layoutVersion)) {
+  if (!ws || !info || ![INCOME_LAYOUT_VERSION, COST_EXPENSE_LAYOUT_VERSION, BULK_VERSION, PREVIOUS_SCOPED_VERSION, PREVIOUS_BULK_VERSION, OLD_BULK_VERSION, LEGACY_PERSONAL_LAYOUT, ...Object.values(SPECIAL_TEMPLATES)].includes(layoutVersion)) {
     throw new Error("Formato no reconocido. Descarga el layout de Nelcy y coloca allí tus registros.");
   }
   const kind = trimValue(info.getCell("B2").value) as MovementKind;
