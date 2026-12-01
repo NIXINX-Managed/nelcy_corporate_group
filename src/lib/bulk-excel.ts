@@ -397,7 +397,14 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const existingIds = new Set(existing.map((m)=>m.id));
   const existingById = new Map<string, Movement>(existing.map((m): [string, Movement] => [m.id, m]));
   const existingSignatures = new Set(existing.filter((m)=>!m.voided).map(signature));
-  const financialSignature=(m:ImportableMovement|Movement)=>signature(m).split("\u001fpagos\u001f")[0];
+  // La identidad económica no depende de vincular después un proveedor, cliente
+  // o forma de pago. Sirve para detectar reimportaciones de layouts anteriores.
+  const financialSignature=(m:ImportableMovement|Movement)=>[
+    m.date,m.kind,m.fromEntityId??"",m.toEntityId??"",m.categoryId??"",
+    m.loanId??"",m.amountCents,m.taxCents,
+    m.counterparty.normalize("NFKC").trim().toLocaleLowerCase("es"),
+    m.description.normalize("NFKC").trim().toLocaleLowerCase("es"),
+  ].join("\u001f");
   const existingFinancialSignatures=new Set(existing.filter(m=>!m.voided).map(financialSignature));
   const seenIds = new Set<string>();
   const seenSignatures = new Set<string>();
