@@ -184,7 +184,8 @@ export default function Home() {
   const filteredMovements = useMemo(() => movements
     .filter((m) => !m.voided && m.date.startsWith(`${year}-`) && (
       (m.fromEntityId !== null && selectedIds.has(m.fromEntityId)) ||
-      (m.toEntityId !== null && selectedIds.has(m.toEntityId))
+      (m.toEntityId !== null && selectedIds.has(m.toEntityId)) ||
+      (Boolean(m.paidByEntityId) && selectedIds.has(m.paidByEntityId!))
     ))
     .sort((a, b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
   const finance = useMemo(() => profitability(filteredMovements, selectedIds), [filteredMovements, selectedIds]);
@@ -241,7 +242,8 @@ export default function Home() {
   const filteredHistory = useMemo(() => movements.filter((m) =>
     m.date.startsWith(`${year}-`) &&
     ((m.fromEntityId && selectedIds.has(m.fromEntityId)) ||
-      (m.toEntityId && selectedIds.has(m.toEntityId)))
+      (m.toEntityId && selectedIds.has(m.toEntityId)) ||
+      (m.paidByEntityId && selectedIds.has(m.paidByEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
   const perspectiveLabel = selectedEntity === "companies" ? "Todas las empresas" :
     selectedEntity === "all" ? "Consolidado general · Empresas + personal" :
