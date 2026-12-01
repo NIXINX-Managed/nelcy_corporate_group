@@ -31,6 +31,11 @@ export interface Customer {
   taxId?: string;
   active: boolean;
 }
+export interface Supplier {
+  id: string;
+  name: string;
+  active: boolean;
+}
 export interface PaymentAccount {
   id: string;
   companyId: string;
@@ -68,6 +73,7 @@ export interface Movement {
   externalRef?: string;
   userFolio?: string;
   customerId?: string;
+  supplierId?: string;
   fromAccountId?: string;
   toAccountId?: string;
   paymentMethodId?: string;
