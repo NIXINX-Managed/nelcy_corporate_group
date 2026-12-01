@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { collection, doc, getDocs, runTransaction, serverTimestamp, type DocumentData } from "firebase/firestore";
 import { firebaseServices, organizationId } from "@/lib/firebase";
-import { centsToMoney, dollarsToCents, movementLabels, type Category, type Customer, type Entity, type Movement, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier } from "@/lib/finance";
+import { centsToMoney, dollarsToCents, expenseAmounts, movementLabels, type Category, type Customer, type Entity, type Movement, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier } from "@/lib/finance";
 
 type Props = { movement: Movement; entities: Entity[]; categories: Category[]; customers: Customer[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; suppliers: Supplier[]; uid: string; canWrite: boolean };
 type AuditRow = { action: string; reason: string; createdBy: string; revision: number; before?: DocumentData; after?: DocumentData };
@@ -24,7 +24,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
   const [paidByEntityId, setPaidByEntityId] = useState(movement.paidByEntityId ?? "");
   const [amount, setAmount] = useState((movement.amountCents / 100).toFixed(2));
   const [net, setNet] = useState(((movement.amountCents - movement.taxCents) / 100).toFixed(2));
-  const [taxAmount, setTaxAmount] = useState((movement.taxCents/100).toFixed(2));
+  const [taxAmount, setTaxAmount] = useState(movement.taxCents ? (movement.taxCents/100).toFixed(2) : "");
   const [fromAccountId,setFromAccountId] = useState(movement.fromAccountId ?? "");
   const [toAccountId,setToAccountId] = useState(movement.toAccountId ?? "");
   const [paymentMethodId,setPaymentMethodId] = useState(movement.paymentMethodId ?? "");
@@ -52,7 +52,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
     setPaidByEntityId(movement.paidByEntityId ?? "");
     setAmount((movement.amountCents / 100).toFixed(2));
     setNet(((movement.amountCents - movement.taxCents) / 100).toFixed(2));
-    setTaxAmount((movement.taxCents / 100).toFixed(2));
+    setTaxAmount(movement.taxCents ? (movement.taxCents / 100).toFixed(2) : "");
     setFromAccountId(movement.fromAccountId ?? "");
     setToAccountId(movement.toAccountId ?? "");
     setPaymentMethodId(movement.paymentMethodId ?? "");
@@ -72,11 +72,13 @@ export function MovementActions({ movement, entities, categories, customers, pay
     const cleanReason = reason.trim();
     if (cleanReason.length < 8 || cleanReason.length > 400) { setNotice("Indica un motivo de al menos 8 caracteres (máximo 400)."); return; }
     const amountCents = dollarsToCents(amount);
-    const expenseTaxCents = (kind === "cost" || kind === "expense") ? dollarsToCents(taxAmount.trim() || "0") : 0;
-    const netCents = !ordinary ? amountCents : income ? dollarsToCents(net) : amountCents - expenseTaxCents;
+    const expenseKind=kind==="cost"||kind==="expense";
+    const computed=expenseAmounts(amount,net,taxAmount);
+    const netCents = !ordinary ? amountCents : income ? dollarsToCents(net) : expenseKind ? computed.netCents : amountCents;
     const taxCents = ordinary ? amountCents - netCents : 0;
-    if (action === "edit" && (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 100000000000 || !Number.isSafeInteger(netCents) || netCents <= 0 || netCents > amountCents || (outgoing && (!Number.isSafeInteger(expenseTaxCents) || expenseTaxCents < 0)))) {
-      setNotice("Revisa los importes: el HST no puede exceder el total pagado."); return;
+    if (action === "edit" && (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 100000000000 ||
+      !Number.isSafeInteger(netCents) || netCents <= 0 || netCents > amountCents || (expenseKind&&!computed.valid))) {
+      setNotice("Revisa subtotal, total y HST; si los informas todos, deben coincidir."); return;
     }
     if (action === "edit") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) { setNotice("Fecha inválida."); return; }
@@ -188,17 +190,18 @@ export function MovementActions({ movement, entities, categories, customers, pay
             </label>}
             {income && <label>Valor de venta antes de impuestos CAD
               <input inputMode="decimal" value={net} onChange={(e)=>setNet(e.target.value)} /></label>}
+            {(kind==="cost"||kind==="expense")&&<label>Valor antes de impuestos CAD (opcional)
+              <input inputMode="decimal" value={net} onChange={e=>setNet(e.target.value)} placeholder="Si se conoce"/></label>}
             <label>{income ? "Total cobrado CAD" : outgoing ? "Total pagado CAD" : "Importe total CAD"}
               <input inputMode="decimal" value={amount} onChange={(e)=>setAmount(e.target.value)} /></label>
             {(kind==="cost"||kind==="expense") && <label>HST incluido en el total CAD (opcional)
               <input inputMode="decimal" value={taxAmount} onChange={e=>setTaxAmount(e.target.value)} placeholder="0.00"/></label>}
             {(income||kind==="cost"||kind==="expense") && <div className="calculated-tax" role="status">
-              <span>{income ? "Impuestos calculados automáticamente" : "Subtotal = total − HST"}</span>
+              <span>{income?"Impuestos calculados automáticamente": "Subtotal y HST conciliados"}</span>
               <strong>{income
                 ? Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(net)) && dollarsToCents(amount) >= dollarsToCents(net) && dollarsToCents(net) > 0
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(net)):"—"
-                : Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(taxAmount.trim()||"0")) && dollarsToCents(amount)>dollarsToCents(taxAmount.trim()||"0")
-                  ? centsToMoney(dollarsToCents(amount)-dollarsToCents(taxAmount.trim()||"0")):"—"}</strong></div>}
+                : computed.valid?"Subtotal "+centsToMoney(computed.netCents)+" · HST "+centsToMoney(computed.taxCents):"—"}</strong></div>}
             {!income && !paidByEntityId && <label>Cuenta de salida
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
               {paymentAccounts.filter(a=>a.companyId===fromId&&(a.active||a.id===fromAccountId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
