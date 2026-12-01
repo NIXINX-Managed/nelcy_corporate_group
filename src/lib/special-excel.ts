@@ -35,7 +35,7 @@ function resolve<T extends {id:string;name:string}>(v:string,values:T[]):T|null{
 }
 function money(v:unknown):number{
   if(typeof v==="number")return Math.abs(v*100-Math.round(v*100))<0.000001?Math.round(v*100):NaN;
-  return dollarsToCents(clean(v).replace(/,/g,""));
+  return dollarsToCents(clean(v));
 }
 function date(v:unknown):string{
   if(v instanceof Date)return v.toISOString().slice(0,10);
