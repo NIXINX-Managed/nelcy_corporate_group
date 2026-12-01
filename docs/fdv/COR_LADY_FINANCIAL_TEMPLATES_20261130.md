@@ -44,3 +44,13 @@ Rama aislada → PR Draft → CI de regresión, ESLint y Next build + prueba de 
 - Plantillas históricas v2–v5 continúan aceptadas sin cambios. La importación de préstamos no ofrece garantía de bloqueo de sobreabonos bajo concurrencia; antes de dar GO-LIVE debe validarse ese riesgo.
 
 **Puertas FDV aún pendientes:** prueba de reglas positiva/negativa con identidad autorizada, CI y revisión independiente de SHA exacto, validación manual de XLSX, publicación controlada de las nuevas reglas de Firebase y despliegue del frontend. No afirmar que lo anterior está en producción.
+
+## Ajuste solicitado por Lady — 01 diciembre 2026: TD Cataleya paga gasto personal
+
+- En **Nelcy Personal Expenses**, la nueva plantilla `NELCY-SPECIAL-PERSONAL-2` usa la columna **Cuenta de salida** en lugar de «Cuenta personal de salida». El desplegable de la plantilla y el formulario individual ofrecen solo la cuenta activa **TD** cuyo propietario es la empresa **Cataleya**. No crear cuentas artificiales ni reasignar TD a Nelcy.
+- `fromEntityId` permanece como entidad personal **Nelcy** para atribuir el gasto al reporte personal; `fundingEntityId` opcional señala **Cataleya** como propietaria del dinero y `fromAccountId` referencia su TD.
+- El movimiento personal disminuye la caja de **Cataleya** una sola vez y no se computa como gasto operativo de Cataleya. En el reporte de Nelcy se sigue viendo como consumo personal, pero no se registra una salida duplicada de su caja bancaria. **No generar también un `personal_draw` por el mismo pago**.
+- Mantener compatibilidad de importación de `NELCY-SPECIAL-PERSONAL-1` con su encabezado y fuente personal originales. Los movimientos existentes no se migran ni reescriben.
+- Se amplían las reglas Firestore (tres variantes) con `fundingEntityId` autorizado **solo** en `personal_expense`, validando la cuenta TD de la empresa Cataleya y preservando la auditoría/lease Control.
+- Exportación DWH aditiva `funding_entity_id` en `fact_movement`, sin cambiar el contrato de Engine ni la ingesta.
+- Dependencias de liberación: confirmar que TD esté dado de alta en catálogo bajo Cataleya, CI y revisión del SHA exacto, publicar `firestore.production.rules` nuevo y verificar permisos positivos/negativos antes de actualizar la PWA. No asumir que las reglas publicadas anteriormente incluyen este ajuste.
