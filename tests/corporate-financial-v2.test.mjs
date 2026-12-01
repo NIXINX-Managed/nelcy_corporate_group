@@ -15,12 +15,14 @@ function compile(relative,aliases={}){
   return local.exports;
 }
 const fin=compile("src/lib/finance.ts");
-const bulk=compile("src/lib/bulk-excel.ts",{"@/lib/finance":fin});
+const special=compile("src/lib/special-excel.ts",{"@/lib/finance":fin});
+const bulk=compile("src/lib/bulk-excel.ts",{"@/lib/finance":fin,"@/lib/special-excel":special});
 const entities=[{id:"cat",name:"CAT",type:"company",active:true},{id:"personal",name:"Nelcy",type:"personal",active:true}];
 const categories=[{id:"payroll",name:"Payroll",kind:"cost",active:true}];
 const accounts=[{id:"rbc",companyId:"cat",name:"RBC",active:true},{id:"cash",companyId:"cat",name:"Cash",active:true}];
 const methods=[{id:"etransfer",name:"E-Transfer",active:true}];
 const types=[{id:"cash-transfer",name:"Retiros",kind:"account_transfer",active:true}];
+const suppliers=[{id:"hydro",name:"Hydro One",active:true}];
 function workbook(version,kind,scoped){
   const wb=new ExcelJS.Workbook();
   const info=wb.addWorksheet("Instrucciones");
@@ -33,9 +35,22 @@ function workbook(version,kind,scoped){
 async function parse(wb){
   const raw=await wb.xlsx.writeBuffer();
   const file={name:"nelcy-test.xlsx",size:raw.byteLength,arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)};
-  return bulk.parseBulkFile(file,entities,categories,[],[], "nelcy-group",accounts,methods,types);
+  return bulk.parseBulkFile(file,entities,categories,[],[], "nelcy-group",accounts,methods,types,suppliers);
 }
 const scopedCost=["Fecha (AAAA-MM-DD)","Concepto","Costo antes de impuestos (CAD)","Total pagado (CAD)","Contraparte / proveedor","Observaciones"];
+test("cost/expense accepts subtotal+total, total+HST or total-only without invented tax",()=>{
+  let a=fin.expenseAmounts("1130","1000","");
+  assert.equal(a.valid,true);assert.equal(a.taxCents,13000);assert.equal(a.netCents,100000);
+  a=fin.expenseAmounts("1130","","130");
+  assert.equal(a.valid,true);assert.equal(a.netCents,100000);
+  a=fin.expenseAmounts("1130","","");
+  assert.equal(a.valid,true);assert.equal(a.netCents,113000);assert.equal(a.taxCents,0);
+  a=fin.expenseAmounts("1130","1000","100");
+  assert.equal(a.valid,false,"inconsistent tax must not be silently rewritten");
+  a=fin.expenseAmounts("1130","invalid","");
+  assert.equal(a.valid,false);
+});
+
 test("existing v5 cost layout and net-before-tax amounts remain compatible",async()=>{
   const {wb,sheet}=workbook("NELCY-LAYOUT-5","cost",true);
   sheet.addRow(scopedCost);
@@ -98,6 +113,52 @@ test("government liability payment changes cash but not operating profit",()=>{
   assert.equal(fin.profitability([movement],new Set(["cat"])).operating,0);
   assert.equal(fin.selectedCashDelta(movement,new Set(["cat"])),-508536);
 });
+test("new income v6 omits origin account and vendor while accepting income without customer",async()=>{
+  const {wb,sheet}=workbook("NELCY-LAYOUT-6","income",true);
+  sheet.addRow([
+    "Fecha (AAAA-MM-DD)","Concepto","Valor de venta antes de impuestos (CAD)","Total cobrado (CAD)",
+    "Cliente (opcional)","Observaciones","Cuenta de recepción (opcional)","Forma de pago (opcional)","Clasificación (opcional)"
+  ]);
+  sheet.addRow(["2026-09-14","Interest",1000,1000,"","GIC rendimiento anual","RBC [rbc]","",""]);
+  const result=await bulk.parseBulkFile({name:"income.xlsx",size:(await wb.xlsx.writeBuffer()).byteLength,
+    arrayBuffer:async()=>{const raw=await wb.xlsx.writeBuffer();return raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength);}},
+    entities,[{id:"interest",name:"Interest",kind:"income",active:true}],[],[],"nelcy-group",accounts,methods,types,suppliers);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.equal(result.rows[0].data.fromEntityId,null);
+  assert.equal(result.rows[0].data.toEntityId,"cat");
+  assert.equal(result.rows[0].data.toAccountId,"rbc");
+  assert.equal(result.rows[0].data.counterparty,"");
+  assert.equal(result.rows[0].data.description,"GIC rendimiento anual");
+});
+test("new cost v7 links catalog supplier with source account and optional HST",async()=>{
+  const {wb,sheet}=workbook("NELCY-LAYOUT-7","cost",true);
+  sheet.addRow([
+    "Fecha (AAAA-MM-DD)","Concepto","Costo antes de impuestos (CAD)","Total pagado (CAD)",
+    "Proveedor (opcional)","Observaciones","HST incluido (CAD) (opcional)",
+    "Cuenta de salida (opcional)","Forma de pago (opcional)","Clasificación (opcional)"
+  ]);
+  sheet.addRow(["2026-09-14","Payroll",100,113,"Hydro One [hydro]","Service",13,"RBC [rbc]","E-Transfer [etransfer]",""]);
+  const result=await parse(wb);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.equal(result.rows[0].data.fromAccountId,"rbc");
+  assert.equal(result.rows[0].data.supplierId,"hydro");
+  assert.equal(result.rows[0].data.counterparty,"Hydro One");
+  assert.equal(result.rows[0].data.taxCents,1300);
+});
+test("new cost v7 preserves occasional vendor text when not in supplier catalog",async()=>{
+  const {wb,sheet}=workbook("NELCY-LAYOUT-7","cost",true);
+  sheet.addRow([
+    "Fecha (AAAA-MM-DD)","Concepto","Costo antes de impuestos (CAD)","Total pagado (CAD)",
+    "Proveedor (opcional)","Observaciones","HST incluido (CAD) (opcional)",
+    "Cuenta de salida (opcional)","Forma de pago (opcional)","Clasificación (opcional)"
+  ]);
+  sheet.addRow(["2026-09-15","Payroll",100,100,"Occasional Vendor","No HST",null,"RBC [rbc]","",""]);
+  const result=await parse(wb);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.equal(result.rows[0].data.counterparty,"Occasional Vendor");
+  assert.equal(result.rows[0].data.supplierId,undefined);
+  assert.equal(result.rows[0].data.taxCents,0);
+});
 test("Control lease remains mandatory in production and preview security rules",()=>{
   const config=JSON.parse(readFileSync(new URL("../firebase.json",import.meta.url),"utf8"));
   assert.equal(config.firestore.rules,"firestore.production.rules","default deployment must remain license-gated");
@@ -107,5 +168,29 @@ test("Control lease remains mandatory in production and preview security rules",
     assert.ok(txt.includes("validAccountForEntity(orgId, accountId, entityId)"));
     assert.ok(txt.includes("validMovementTypeRef(orgId"));
     assert.ok(txt.includes("d.fromAccountId != d.toAccountId"));
+    assert.ok(txt.includes("match /suppliers/{supplierId}"));
+    assert.ok(txt.includes("hasActiveControlLease(orgId)"));
   }
+});
+
+test("new v7 supplier link still flags old v5 costs as probable duplicates",async()=>{
+  const {wb,sheet}=workbook("NELCY-LAYOUT-7","cost",true);
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto","Costo antes de impuestos (CAD)","Total pagado (CAD)",
+    "Proveedor (opcional)","Observaciones","HST incluido (CAD) (opcional)",
+    "Cuenta de salida (opcional)","Forma de pago (opcional)","Clasificación (opcional)","Pagado por persona (opcional)"]);
+  sheet.addRow(["2026-07-03","Payroll",100,113,"Hydro One [hydro]","Service",13,"","","",""]);
+  const historical={
+    id:"imp_old-v5",date:"2026-07-03",kind:"cost",fromEntityId:"cat",toEntityId:null,
+    categoryId:"payroll",loanId:null,counterparty:"Hydro One",description:"Service",
+    amountCents:11300,taxCents:1300,createdBy:"old-user",
+  };
+  const raw=new Uint8Array(await wb.xlsx.writeBuffer());
+  const file={name:"new-v7.xlsx",size:raw.byteLength,
+    arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)};
+  const result=await bulk.parseBulkFile(file,entities,categories,[],[historical],"nelcy-group",
+    accounts,methods,types,suppliers);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.equal(result.rows[0].data.supplierId,"hydro");
+  assert.ok(result.rows[0].warnings.some(w=>w.includes("Coincide con un movimiento existente")),
+    "existing financial record must require explicit duplicate confirmation, even with a new supplier ID");
 });

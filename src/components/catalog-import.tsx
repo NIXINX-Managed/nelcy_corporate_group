@@ -10,13 +10,13 @@ type CatalogType = "entities" | "categories";
 type CatalogEntry = { row: number; name: string; type: string; errors: string[] };
 type Props = { catalogType: CatalogType; entities: Entity[]; categories: Category[]; uid: string };
 const label = (catalogType: CatalogType) => catalogType === "entities" ? "Empresas y personal" : "Conceptos financieros";
-const allowedValues = (catalogType: CatalogType) => catalogType === "entities" ? ["Empresa", "Personal"] : ["Ingreso", "Costo", "Gasto"];
-const catalogHeader = (catalogType: CatalogType) => catalogType === "entities" ? "Tipo (Empresa/Personal)" : "Clasificación (Ingreso/Costo/Gasto)";
+const allowedValues = (catalogType: CatalogType) => catalogType === "entities" ? ["Empresa", "Personal"] : ["Ingreso", "Costo", "Gasto", "Gasto personal"];
+const catalogHeader = (catalogType: CatalogType) => catalogType === "entities" ? "Tipo (Empresa/Personal)" : "Clasificación (Ingreso/Costo/Gasto/Gasto personal)";
 function catalogCode(catalogType: CatalogType, value: string) {
   const clean = normalize(value);
   const values: Record<string,string> = catalogType === "entities" ?
     { empresa: "company", company: "company", personal: "personal" } :
-    { ingreso: "income", ingresos: "income", income: "income", costo: "cost", costos: "cost", cost: "cost", gasto: "expense", gastos: "expense", expense: "expense" };
+    { ingreso: "income", ingresos: "income", income: "income", costo: "cost", costos: "cost", cost: "cost", gasto: "expense", gastos: "expense", expense: "expense", "gasto personal": "personal_expense", "gastos personales": "personal_expense", personal_expense: "personal_expense" };
   return values[clean] ?? "";
 }
 const normalize = (v: string) => v.normalize("NFKC").trim().toLocaleLowerCase("es");
@@ -56,7 +56,7 @@ async function download(catalogType: CatalogType) {
   a.href = url; a.download = `nelcy_catalogo_${catalogType}.xlsx`;
   document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
-async function parse(file: File, catalogType: CatalogType, entities: Entity[], categories: Category[]): Promise<CatalogEntry[]> {
+export async function parse(file: File, catalogType: CatalogType, entities: Entity[], categories: Category[]): Promise<CatalogEntry[]> {
   if (!file.name.toLowerCase().endsWith(".xlsx") || file.size > 5 * 1024 * 1024) throw new Error("Selecciona un .xlsx de máximo 5 MB.");
   const ExcelJS = await getExcelJS();
   const wb = new ExcelJS.Workbook();
@@ -65,7 +65,12 @@ async function parse(file: File, catalogType: CatalogType, entities: Entity[], c
   const ws = wb.getWorksheet("Catalogo");
   if (asText(info?.getCell("B1").value) !== TEMPLATE_ID || asText(info?.getCell("B2").value) !== catalogType || !ws) throw new Error("Este archivo no corresponde al layout del catálogo seleccionado.");
   const headers = ["Nombre", catalogHeader(catalogType)];
-  if (headers.some((value, index) => asText(ws.getCell(1, index+1).value) !== value)) throw new Error("Encabezados modificados: descarga nuevamente la plantilla.");
+  // Mantener el encabezado histórico v1; las hojas creadas antes de añadir "Gasto personal" siguen siendo válidas.
+  const legacyCategoryHeader = "Clasificación (Ingreso/Costo/Gasto)";
+  const acceptedHeaders = asText(ws.getCell(1, 1).value) === headers[0] &&
+    (asText(ws.getCell(1, 2).value) === headers[1] ||
+      (catalogType === "categories" && asText(ws.getCell(1, 2).value) === legacyCategoryHeader));
+  if (!acceptedHeaders) throw new Error("Encabezados modificados: descarga nuevamente la plantilla.");
   if (ws.rowCount > 1001) throw new Error("Máximo 1000 registros por archivo.");
   const existing = new Set((catalogType === "entities" ? entities.map((x)=>`${normalize(x.name)}|${x.type}`) : categories.map((x)=>`${normalize(x.name)}|${x.kind}`)));
   const seen = new Set<string>();

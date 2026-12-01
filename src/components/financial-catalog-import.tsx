@@ -3,15 +3,16 @@
 import {useState} from "react";
 import {doc,getDoc,serverTimestamp,setDoc} from "firebase/firestore";
 import {firebaseServices,organizationId} from "@/lib/firebase";
-import {movementLabels,type Entity,type MovementKind,type PaymentAccount,type PaymentMethod,type MovementType} from "@/lib/finance";
+import {movementLabels,type Entity,type MovementKind,type PaymentAccount,type PaymentMethod,type MovementType,type Supplier} from "@/lib/finance";
 
 const TEMPLATE="NELCY-FINANCIAL-CATALOG-1";
-type Catalog="paymentAccounts"|"paymentMethods"|"movementTypes";
+type Catalog="paymentAccounts"|"paymentMethods"|"movementTypes"|"suppliers";
 type Row={row:number;name:string;companyId?:string;kind?:MovementKind;errors:string[]};
-type Props={entities:Entity[];accounts:PaymentAccount[];methods:PaymentMethod[];types:MovementType[];uid:string};
+type Props={entities:Entity[];accounts:PaymentAccount[];methods:PaymentMethod[];types:MovementType[];suppliers:Supplier[];uid:string};
 const headers:Record<Catalog,string[]> = {
   paymentAccounts:["Empresa","Cuenta / fuente"],
   paymentMethods:["Forma de pago"],
+  suppliers:["Proveedor"],
   movementTypes:["Clasificación","Naturaleza técnica"],
 };
 const norm=(s:string)=>s.normalize("NFKC").trim().toLocaleLowerCase("es");
@@ -30,13 +31,13 @@ async function idFor(catalog:Catalog,row:Row){
   ].join("|")));
   return "bulk_"+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("").slice(0,40);
 }
-export function FinancialCatalogImport({entities,accounts,methods,types,uid}:Props){
+export function FinancialCatalogImport({entities,accounts,methods,types,suppliers,uid}:Props){
   const [catalog,setCatalog]=useState<Catalog>("paymentAccounts");
   const [file,setFile]=useState<File|null>(null);
   const [rows,setRows]=useState<Row[]>([]);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
-  const companies=entities.filter(e=>e.type==="company"&&e.active);
+  const companies=entities.filter(e=>e.active);
   const ready=rows.filter(r=>r.errors.length===0);
   function clear(){setRows([]);setFile(null);setMessage("");}
   async function download(){
@@ -53,10 +54,10 @@ export function FinancialCatalogImport({entities,accounts,methods,types,uid}:Pro
       sheet.columns=headers[catalog].map(h=>({header:h,width:55}));
       sheet.getRow(1).height=28;sheet.getRow(1).font={bold:true,color:{argb:"FFFFFFFF"}};
       sheet.getRow(1).fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF1D365A"}};
-      sheet.autoFilter={from:"A1",to:catalog==="paymentMethods"?"A1":"B1"};
+      sheet.autoFilter={from:"A1",to:catalog==="paymentMethods"||catalog==="suppliers"?"A1":"B1"};
       if(catalog==="paymentAccounts"){
         const list=wb.addWorksheet("Empresas");
-        list.columns=[{header:"Empresas activas",width:70}];
+        list.columns=[{header:"Entidades activas (incluye personas)",width:70}];
         companies.forEach(e=>list.addRow([token(e.id,e.name)]));
         if(companies.length){
           wb.definedNames.add("Empresas!$A$2:$A$"+(companies.length+1),"ListaEmpresas");
@@ -90,7 +91,7 @@ export function FinancialCatalogImport({entities,accounts,methods,types,uid}:Pro
       const head=headers[catalog];
       for(let i=0;i<head.length;i++)if(text(sheet.getCell(1,i+1).value)!==head[i])throw Error("Encabezados alterados, descarga la plantilla.");
       if(sheet.rowCount>1001)throw Error("Máximo 1000 registros.");
-      const exists=new Set((catalog==="paymentAccounts"?accounts:catalog==="paymentMethods"?methods:types).map(x=>
+      const exists=new Set((catalog==="paymentAccounts"?accounts:catalog==="paymentMethods"?methods:catalog==="suppliers"?suppliers:types).map(x=>
         catalog==="paymentAccounts"?"companyId" in x ? [x.companyId,norm(x.name)].join("|"):"":
         catalog==="movementTypes"?"kind" in x ? [x.kind,norm(x.name)].join("|"):"":norm(x.name)
       ));
@@ -105,7 +106,7 @@ export function FinancialCatalogImport({entities,accounts,methods,types,uid}:Pro
         const name=catalog==="paymentAccounts"?b:a;
         const kind=catalog==="movementTypes"?Object.entries(movementLabels).find(([id,label])=>b===id||b===label+" ["+id+"]"||b===label)?.[0] as MovementKind|undefined:undefined;
         if(!name||name.length>100)errors.push("Nombre requerido, máximo 100 caracteres.");
-        if(catalog==="paymentAccounts"&&!company)errors.push("Empresa inválida o ambigua.");
+        if(catalog==="paymentAccounts"&&!company)errors.push("Entidad propietaria inválida o ambigua.");
         if(catalog==="movementTypes"&&!kind)errors.push("Naturaleza técnica no válida.");
         const key=catalog==="paymentAccounts"?[company?.id??"",norm(name)].join("|"):
           catalog==="movementTypes"?[kind??"",norm(name)].join("|"):norm(name);
@@ -143,7 +144,7 @@ export function FinancialCatalogImport({entities,accounts,methods,types,uid}:Pro
     <div className="bulk-toolbar">
       <label className="bulk-label">Catálogo
         <select value={catalog} disabled={busy} onChange={e=>{setCatalog(e.target.value as Catalog);clear();}}>
-          <option value="paymentAccounts">Cuentas y fuentes</option><option value="paymentMethods">Medios de pago</option><option value="movementTypes">Clasificaciones de operación</option>
+          <option value="paymentAccounts">Cuentas y fuentes</option><option value="paymentMethods">Medios de pago</option><option value="movementTypes">Clasificaciones de operación</option><option value="suppliers">Proveedores</option>
         </select></label>
       <button type="button" className="button-secondary" disabled={busy} onClick={download}>Descargar layout .xlsx</button>
       <label className="bulk-label">Archivo Excel

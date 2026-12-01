@@ -3,17 +3,17 @@
 import { useMemo, useState } from "react";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { firebaseServices, organizationId } from "@/lib/firebase";
-import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType } from "@/lib/finance";
+import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType, Supplier } from "@/lib/finance";
 import { centsToMoney, movementLabels } from "@/lib/finance";
 import { ALL_KINDS, downloadLayout, MAX_IMPORT_ROWS, parseBulkFile, type PreviewLine } from "@/lib/bulk-excel";
 
-type Props = { entities: Entity[]; categories: Category[]; customers: Customer[]; movements: Movement[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; uid: string; selectedEntity: string };
+type Props = { entities: Entity[]; categories: Category[]; customers: Customer[]; movements: Movement[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; suppliers: Supplier[]; uid: string; selectedEntity: string };
 type ImportResult = { saved: number; skipped: number; failed: number };
 const errorLabel = (error: unknown) => error instanceof Error ? error.message : "Error desconocido";
 
-export function BulkImport({ entities, categories, customers, movements, paymentAccounts, paymentMethods, movementTypes, uid, selectedEntity }: Props) {
+export function BulkImport({ entities, categories, customers, movements, paymentAccounts, paymentMethods, movementTypes, suppliers, uid, selectedEntity }: Props) {
   const [kind, setKind] = useState<MovementKind>("income");
-  const [layoutCompanyId, setLayoutCompanyId] = useState(entities.some((e)=>e.id === selectedEntity && e.type === "company") ? selectedEntity : "");
+  const [layoutCompanyId, setLayoutCompanyId] = useState(entities.some((e)=>e.id === selectedEntity && e.active) ? selectedEntity : "");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<PreviewLine[]>([]);
   const [previewKind, setPreviewKind] = useState<MovementKind | null>(null);
@@ -40,7 +40,7 @@ export function BulkImport({ entities, categories, customers, movements, payment
   async function download() {
     setStatus("");
     setParsing(true);
-    try { await downloadLayout(kind, entities, categories, customers, movements, layoutCompanyId, paymentAccounts, paymentMethods, movementTypes); }
+    try { await downloadLayout(kind, entities, categories, customers, movements, layoutCompanyId, paymentAccounts, paymentMethods, movementTypes, suppliers); }
     catch (err) { setStatus(`No se pudo generar el layout: ${errorLabel(err)}`); }
     finally { setParsing(false); }
   }
@@ -48,7 +48,7 @@ export function BulkImport({ entities, categories, customers, movements, payment
     if (!file) return;
     setParsing(true); setResult(null); setIssues([]); setStatus(""); setPreview([]);
     try {
-      const parsed = await parseBulkFile(file, entities, categories, customers, movements, organizationId, paymentAccounts, paymentMethods, movementTypes);
+      const parsed = await parseBulkFile(file, entities, categories, customers, movements, organizationId, paymentAccounts, paymentMethods, movementTypes, suppliers);
       setPreview(parsed.rows); setPreviewKind(parsed.kind);
       setStatus(`Se revisaron ${parsed.rows.length} filas de ${movementLabels[parsed.kind]}. Comprueba el resultado antes de importar.`);
     } catch (err) { setStatus(`No se pudo validar: ${errorLabel(err)}`); }
@@ -98,20 +98,20 @@ export function BulkImport({ entities, categories, customers, movements, payment
 
   return <div className="bulk-stack">
     <section className="panel"><div className="panel-title"><h2>1. Descargar layout de Excel</h2><span>Compatible con Microsoft Excel (.xlsx)</span></div>
-      <p>Los layouts existentes siguen funcionando. Las nuevas plantillas agregan columnas opcionales al final para cuentas, medio de pago y clasificación. En costos y gastos el subtotal puede quedar vacío: captura el total y HST opcional (cero cuando se desconoce). En ingresos se conserva el valor antes de impuestos y total.</p>
+      <p>Los layouts históricos siguen funcionando. Ahora hay plantillas específicas para impuestos, abonos a préstamos, gastos personales y reembolsos; la última vincula un gasto adelantado y evita contabilizarlo dos veces.</p>
       <div className="bulk-toolbar">
         <label className="bulk-label">Tipo de operación
-          <select value={kind} disabled={parsing || uploading} onChange={(e)=>setKind(e.target.value as MovementKind)}>
+          <select value={kind} disabled={parsing || uploading} onChange={(e)=>{setKind(e.target.value as MovementKind);setLayoutCompanyId("");}}>
             {ALL_KINDS.map((id)=><option key={id} value={id}>{movementLabels[id]}</option>)}
           </select>
         </label>
-        {(["income", "cost", "expense"] as MovementKind[]).includes(kind) && <label className="bulk-label">Empresa del layout
+        {(["income", "cost", "expense","liability_payment","personal_expense"] as MovementKind[]).includes(kind) && <label className="bulk-label">{kind==="personal_expense"?"Persona del layout":"Empresa del layout"}
           <select value={layoutCompanyId} onChange={(e)=>setLayoutCompanyId(e.target.value)}>
-            <option value="">Seleccionar empresa</option>
-            {entities.filter((e)=>e.type === "company" && e.active).sort((a,b)=>a.name.localeCompare(b.name)).map((e)=><option key={e.id} value={e.id}>{e.name}</option>)}
+            <option value="">Seleccionar entidad</option>
+            {entities.filter((e)=>e.type === (kind==="personal_expense"?"personal":"company") && e.active).sort((a,b)=>a.name.localeCompare(b.name)).map((e)=><option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
         </label>}
-        <button type="button" className="button-primary" disabled={parsing || uploading || (["income","cost","expense"] as MovementKind[]).includes(kind) && !layoutCompanyId} onClick={download}>
+        <button type="button" className="button-primary" disabled={parsing || uploading || (["income","cost","expense","liability_payment","personal_expense"] as MovementKind[]).includes(kind) && !layoutCompanyId} onClick={download}>
           {parsing ? "Preparando…" : "Descargar plantilla .xlsx"}
         </button>
       </div>
