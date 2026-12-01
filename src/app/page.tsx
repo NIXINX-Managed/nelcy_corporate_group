@@ -48,6 +48,8 @@ function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "Se produjo un error inesperado.";
 }
 
+const defaultExpenseColumns = ["Fecha", "Categoría", "Descripción del gasto", "Valor", "Fuente de pago"];
+
 export default function Home() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
@@ -88,6 +90,8 @@ export default function Home() {
   const [supplierId, setSupplierId] = useState("");
   const [paidByEntityId, setPaidByEntityId] = useState("");
   const [reimbursedMovementId, setReimbursedMovementId] = useState("");
+  const [showExpenses, setShowExpenses] = useState(false);
+  const [expenseColumns, setExpenseColumns] = useState(defaultExpenseColumns);
   const [description, setDescription] = useState("");
   const [userFolio, setUserFolio] = useState("");
 
@@ -248,6 +252,20 @@ export default function Home() {
       (m.paidByEntityId && selectedIds.has(m.paidByEntityId)) ||
       (m.fundingEntityId && selectedIds.has(m.fundingEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
+  const historyRows = showExpenses ? filteredHistory.filter(m => m.kind === "expense") : filteredHistory;
+  const expenseCells: Record<string, (m: Movement) => string> = {
+    "Fecha": m => m.date,
+    "Categoría": m => kindOf(m.categoryId),
+    "Descripción del gasto": m => m.description || "—",
+    "Valor": m => centsToMoney(m.amountCents),
+    "Fuente de pago": m => m.paidByEntityId ? nameOf(m.paidByEntityId) : paymentAccounts.find(a => a.id === m.fromAccountId)?.name ?? "—",
+    "Proveedor": m => suppliers.find(s => s.id === m.supplierId)?.name || m.counterparty || "—",
+    "HST": m => centsToMoney(m.taxCents),
+    "Forma de pago": m => paymentMethods.find(p => p.id === m.paymentMethodId)?.name ?? "—",
+    "Folio": m => m.userFolio || m.externalRef || "—",
+    "Estado": m => m.voided ? "Anulado" : "Vigente",
+  };
+  const visibleColumns = Object.keys(expenseCells).filter(c => expenseColumns.includes(c));
   const perspectiveLabel = selectedEntity === "companies" ? "Todas las empresas" :
     selectedEntity === "all" ? "Consolidado general · Empresas + personal" :
     entities.find((e) => e.id === selectedEntity)?.name ?? "Entidad no encontrada";
@@ -592,7 +610,7 @@ export default function Home() {
               {sortedEntities.filter((e) => e.active && (entryKind==="personal_expense"?e.type==="personal":true)).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
             {needsTo && entryKind!=="reimbursement" && <label>{entryKind==="account_transfer"?"Empresa (misma para origen y destino)":"Entidad de destino"}<select required disabled={entryKind==="account_transfer"} value={toEntityId} onChange={(e) => { setToEntityId(e.target.value); setCustomerId(""); setToAccountId(""); }}><option value="">Seleccionar destino</option>
               {sortedEntities.filter((e) => e.active).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
-            {isOrdinary && <label>{entryKind==="personal_expense"?"Concepto personal":"Concepto"}<select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Seleccionar concepto</option>
+            {isOrdinary && <label>{entryKind==="personal_expense"?"Concepto personal":entryKind==="expense"?"Categoría":"Concepto"}<select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">{entryKind==="expense"?"Seleccionar categoría":"Seleccionar concepto"}</option>
               {availableCategories.map((c) => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>}
             {entryKind === "reimbursement" && <label>Gasto empresarial adelantado por una persona
               <select required value={reimbursedMovementId} onChange={e=>{setReimbursedMovementId(e.target.value);setFromAccountId("");setToAccountId("");}}>
@@ -632,7 +650,7 @@ export default function Home() {
             {(entryKind==="cost"||entryKind==="expense")&&<label>Valor antes de impuestos (CAD) — opcional
               <input value={netAmount} onChange={e=>setNetAmount(e.target.value)} placeholder="Si lo conoces" inputMode="decimal"/>
             </label>}
-            {entryKind!=="reimbursement"&&<label>{entryKind === "income" ? "Total cobrado (CAD)" : entryKind === "cost" || entryKind === "expense" || entryKind==="personal_expense" ? "Total pagado (CAD)" : "Importe total (CAD)"}
+            {entryKind!=="reimbursement"&&<label>{entryKind === "income" ? "Total cobrado (CAD)" : entryKind === "expense" ? "Valor (CAD)" : entryKind === "cost" || entryKind==="personal_expense" ? "Total pagado (CAD)" : "Importe total (CAD)"}
               <input required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1130.00" inputMode="decimal" />
             </label>}
             {(entryKind==="cost"||entryKind==="expense") && <label>HST incluido en el total (CAD) — opcional
@@ -645,7 +663,7 @@ export default function Home() {
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(netAmount)):"—"
                 : expenseValues.valid?"Subtotal "+centsToMoney(expenseValues.netCents)+" · HST "+centsToMoney(expenseValues.taxCents):"—"}</strong>
             </div>}
-            {needsFrom && !paidByEntityId && <label>Cuenta de salida (opcional)
+            {needsFrom && !paidByEntityId && <label>{entryKind==="expense"?"Fuente de pago":"Cuenta de salida"} (opcional)
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
               {(entryKind==="personal_expense"
                 ? cataleyaTd
@@ -675,17 +693,40 @@ export default function Home() {
                 disabled={Boolean((entryKind === "income" && customerId) || ((entryKind==="cost"||entryKind==="expense") && supplierId))} maxLength={160} onChange={(e) => setCounterparty(e.target.value)}
                 placeholder={entryKind === "income" ? "Venta general o cliente no registrado" : "Opcional"} />
             </label>}
-            <label className="wide">Observaciones<input value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} placeholder="Referencia, factura o motivo" /></label>
+            <label className="wide">{entryKind==="expense"?"Descripción del gasto":"Observaciones"}<input value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} placeholder="Referencia, factura o motivo" /></label>
           </div><div className="form-actions"><p>Una transferencia interna cambia el efectivo, pero no la utilidad del grupo.</p>
             <button className="button-primary" disabled={busy || !entities.length}>{busy ? "Guardando…" : "Guardar movimiento"}</button></div>
         </form>}
-        <section className="panel"><div className="panel-title"><h2>Historial de movimientos</h2><span>{filteredHistory.length} en esta vista · {movements.length} globales</span></div>
+        <section className="panel"><div className="panel-title"><h2>Historial de movimientos</h2><span>{historyRows.length} en esta vista · {movements.length} globales</span></div>
           <p className="small-note">Historial filtrado por: <strong>{perspectiveLabel}</strong> · {year}. Cambia la vista en la barra superior. Las transferencias se muestran desde ambas entidades, sin duplicarlas en el consolidado.</p>
-          <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Concepto</th><th>Folio / referencia</th><th>Cliente</th><th>Contraparte</th><th>Cuenta salida</th><th>Cuenta recepción</th><th>Forma de pago</th><th>Importe</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <label>Vista del historial <select value={showExpenses ? "expenses" : "all"} onChange={e => setShowExpenses(e.target.value === "expenses")}>
+            <option value="all">Todos los movimientos</option><option value="expenses">Gastos</option>
+          </select></label>
+          {showExpenses ? <>
+            <button type="button" disabled={!historyRows.length} onClick={async () => {
+              try {
+                const { downloadExpenseReport } = await import("@/lib/bulk-excel");
+                await downloadExpenseReport(visibleColumns, historyRows.map(m => visibleColumns.map(c =>
+                  c === "Valor" ? m.amountCents / 100 : c === "HST" ? m.taxCents / 100 : expenseCells[c](m))));
+              } catch { setNotice("No se pudo descargar el reporte de gastos."); }
+            }}>Exportar gastos a Excel</button>
+            <details><summary>Elegir columnas</summary>
+              {Object.keys(expenseCells).map(column => <label key={column}>
+                <input type="checkbox" checked={expenseColumns.includes(column)}
+                  disabled={expenseColumns.length === 1 && expenseColumns.includes(column)}
+                  onChange={e => setExpenseColumns(e.target.checked ? [...expenseColumns, column] : expenseColumns.filter(c => c !== column))} />
+                {column}
+              </label>)}
+              <button type="button" onClick={() => setExpenseColumns(defaultExpenseColumns)}>Restablecer vista</button>
+            </details>
+            <div className="table-wrap"><table><thead><tr>{visibleColumns.map(c => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>{historyRows.slice(0, 200).map(m => <tr key={m.id}>{visibleColumns.map(c => <td key={c}>{expenseCells[c](m)}</td>)}</tr>)}</tbody>
+            </table></div>
+          </> : <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Concepto</th><th>Folio / referencia</th><th>Cliente</th><th>Contraparte</th><th>Cuenta salida</th><th>Cuenta recepción</th><th>Forma de pago</th><th>Importe</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>{filteredHistory.slice(0, 200).map((m) => <tr key={m.id}>
-              <td>{m.date}</td><td>{movementTypes.find(t=>t.id===m.movementTypeId)?.name??movementLabels[m.kind]}</td><td>{nameOf(m.fromEntityId)}</td><td>{nameOf(m.toEntityId)}</td><td>{kindOf(m.categoryId)}</td><td>{m.userFolio || m.externalRef || "—"}</td><td>{m.customerId ? (m.counterparty || customers.find((c) => c.id === m.customerId)?.name || "—") : "—"}</td><td>{m.counterparty || (m.supplierId ? suppliers.find(s=>s.id===m.supplierId)?.name : "") || m.description || "—"}</td><td>{paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—"}</td><td>{paymentAccounts.find(a=>a.id===m.toAccountId)?.name??"—"}</td><td>{paymentMethods.find(a=>a.id===m.paymentMethodId)?.name??"—"}</td><td>{centsToMoney(m.amountCents)}</td><td>{m.voided ? "Anulado" : "Vigente"}</td><td><MovementActions movement={m} entities={entities} categories={categories} customers={customers} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user?.uid ?? ""} canWrite={canWrite} /></td></tr>)}</tbody></table></div>
-          {!filteredHistory.length && <p className="empty">No hay movimientos en la perspectiva y ejercicio seleccionados.</p>}
-          {filteredHistory.length > 200 && <p className="small-note">Vista preliminar: se muestran los 200 movimientos más recientes.</p>}
+              <td>{m.date}</td><td>{movementTypes.find(t=>t.id===m.movementTypeId)?.name??movementLabels[m.kind]}</td><td>{nameOf(m.fromEntityId)}</td><td>{nameOf(m.toEntityId)}</td><td>{kindOf(m.categoryId)}</td><td>{m.userFolio || m.externalRef || "—"}</td><td>{m.customerId ? (m.counterparty || customers.find((c) => c.id === m.customerId)?.name || "—") : "—"}</td><td>{m.counterparty || (m.supplierId ? suppliers.find(s=>s.id===m.supplierId)?.name : "") || m.description || "—"}</td><td>{paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—"}</td><td>{paymentAccounts.find(a=>a.id===m.toAccountId)?.name??"—"}</td><td>{paymentMethods.find(a=>a.id===m.paymentMethodId)?.name??"—"}</td><td>{centsToMoney(m.amountCents)}</td><td>{m.voided ? "Anulado" : "Vigente"}</td><td><MovementActions movement={m} entities={entities} categories={categories} customers={customers} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user?.uid ?? ""} canWrite={canWrite} /></td></tr>)}</tbody></table></div>}
+          {!historyRows.length && <p className="empty">No hay movimientos en la perspectiva y ejercicio seleccionados.</p>}
+          {historyRows.length > 200 && <p className="small-note">Vista preliminar: se muestran los 200 movimientos más recientes.</p>}
         </section>
       </>}
     </div>

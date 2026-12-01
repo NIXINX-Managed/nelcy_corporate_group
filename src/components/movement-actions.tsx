@@ -184,7 +184,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
             <label>Fecha<input type="date" value={date} onChange={(e)=>setDate(e.target.value)} /></label>
             {!income && <label>Entidad origen<select value={fromId} onChange={(e)=>{setFromId(e.target.value);setFromAccountId("");if(kind==="account_transfer"){setToId(e.target.value);setToAccountId("");}}}>{entities.map((e)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>}
             {!outgoing && <label>Entidad destino<select disabled={kind==="account_transfer"} value={toId} onChange={(e)=>{setToId(e.target.value);setCustomerId("");setToAccountId("");}}>{entities.map((e)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>}
-            {ordinary && <label>Concepto<select value={categoryId} onChange={(e)=>setCategoryId(e.target.value)}>{categories.filter((c)=>c.kind===kind).map((c)=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+            {ordinary && <label>{kind==="expense"?"Categoría":"Concepto"}<select value={categoryId} onChange={(e)=>setCategoryId(e.target.value)}>{categories.filter((c)=>c.kind===kind).map((c)=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             {income && <label>Cliente<select value={customerId} onChange={(e)=>setCustomerId(e.target.value)}><option value="">Sin cliente del catálogo</option>{companyCustomers.map((c)=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
             {(kind==="cost"||kind==="expense")&&<label>Proveedor del catálogo
               <select value={supplierId} onChange={e=>{setSupplierId(e.target.value);if(e.target.value)setCounterparty("");}}>
@@ -201,7 +201,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
               <input inputMode="decimal" value={net} onChange={(e)=>setNet(e.target.value)} /></label>}
             {(kind==="cost"||kind==="expense")&&<label>Valor antes de impuestos CAD (opcional)
               <input inputMode="decimal" value={net} onChange={e=>setNet(e.target.value)} placeholder="Si se conoce"/></label>}
-            <label>{income ? "Total cobrado CAD" : outgoing ? "Total pagado CAD" : "Importe total CAD"}
+            <label>{income ? "Total cobrado CAD" : kind==="expense" ? "Valor (CAD)" : outgoing ? "Total pagado CAD" : "Importe total CAD"}
               <input inputMode="decimal" value={amount} onChange={(e)=>setAmount(e.target.value)} /></label>
             {(kind==="cost"||kind==="expense") && <label>HST incluido en el total CAD (opcional)
               <input inputMode="decimal" value={taxAmount} onChange={e=>setTaxAmount(e.target.value)} placeholder="0.00"/></label>}
@@ -211,7 +211,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
                 ? Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(net)) && dollarsToCents(amount) >= dollarsToCents(net) && dollarsToCents(net) > 0
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(net)):"—"
                 : computed.valid?"Subtotal "+centsToMoney(computed.netCents)+" · HST "+centsToMoney(computed.taxCents):"—"}</strong></div>}
-            {!income && !paidByEntityId && <label>Cuenta de salida
+            {!income && !paidByEntityId && <label>{kind==="expense"?"Fuente de pago":"Cuenta de salida"}
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
               {(kind==="personal_expense"
                 ? [...tdCataleya,
@@ -233,7 +233,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
               {movementTypes.filter(t=>t.kind===kind&&(t.active||t.id===movementTypeId)).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
             </label>
             <label>{income ? "Referencia libre del ingreso" : kind==="cost"||kind==="expense" ? "Proveedor ocasional" : kind==="personal_expense"?"Beneficiario personal":"Contraparte"}<input maxLength={160} disabled={Boolean(income&&customerId || (supplierId&&(kind==="cost"||kind==="expense")))} value={income && customerId ? companyCustomers.find((c)=>c.id===customerId)?.name ?? "" : supplierId ? suppliers.find(p=>p.id===supplierId)?.name ?? "" : counterparty} onChange={(e)=>setCounterparty(e.target.value)} /></label>
-            <label className="wide">Observaciones<input maxLength={500} value={description} onChange={(e)=>setDescription(e.target.value)} /></label>
+            <label className="wide">{kind==="expense"?"Descripción del gasto":"Observaciones"}<input maxLength={500} value={description} onChange={(e)=>setDescription(e.target.value)} /></label>
           </div>
           <label className="movement-reason">Motivo obligatorio de la corrección o anulación<textarea value={reason} onChange={(e)=>setReason(e.target.value)} maxLength={400} rows={2} placeholder="Describe por qué se modifica este registro" /></label>
           <div className="movement-dialog-actions">

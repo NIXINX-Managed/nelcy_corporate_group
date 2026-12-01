@@ -194,3 +194,25 @@ test("new v7 supplier link still flags old v5 costs as probable duplicates",asyn
   assert.ok(result.rows[0].warnings.some(w=>w.includes("Coincide con un movimiento existente")),
     "existing financial record must require explicit duplicate confirmation, even with a new supplier ID");
 });
+
+test("expense v8 and legacy v7 produce the same movement and duplicate identifier", async () => {
+  const outcomes = [];
+  for (const version of [7, 8]) {
+    const {wb, sheet} = workbook("NELCY-LAYOUT-" + version, "expense", true);
+    const modern = version === 8;
+    sheet.addRow([modern ? "Fecha" : "Fecha (AAAA-MM-DD)", modern ? "Categoría" : "Concepto",
+      "Gasto antes de impuestos (CAD)", modern ? "Valor" : "Total pagado (CAD)", "Proveedor (opcional)",
+      modern ? "Descripción del gasto" : "Observaciones", "HST incluido (CAD) (opcional)",
+      modern ? "Fuente de pago" : "Cuenta de salida (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"]);
+    sheet.addRow(["2026-11-30", "Regalos", "", 50, "", "Chaqueta", "", "RBC [rbc]"]);
+    const bytes = await wb.xlsx.writeBuffer();
+    const result = await bulk.parseBulkFile({ name:"gastos.xlsx", size:bytes.length, arrayBuffer:async()=>bytes },
+      entities, [{id:"gifts",name:"Regalos",kind:"expense",active:true}], [], [], "nelcy-group", accounts, methods, types, suppliers);
+    assert.deepEqual(result.rows[0].errors, []);
+    outcomes.push(result.rows[0]);
+  }
+  assert.deepEqual(outcomes[0], outcomes[1]);
+  assert.equal(outcomes[1].data.description, "Chaqueta");
+  assert.equal(outcomes[1].data.amountCents, 5000);
+  assert.equal(outcomes[1].data.fromAccountId, "rbc");
+});
