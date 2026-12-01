@@ -76,6 +76,7 @@ export interface Movement {
   customerId?: string;
   supplierId?: string;
   paidByEntityId?: string;
+  fundingEntityId?: string;
   reimbursedMovementId?: string;
   fromAccountId?: string;
   toAccountId?: string;
@@ -132,12 +133,24 @@ export function expenseAmounts(totalRaw: string, netRaw: string, taxRaw: string)
   return { totalCents, netCents, taxCents, valid };
 }
 
+// Fuente específica autorizada para Nelcy Personal Expenses, cuando Cataleya paga directamente.
+// No seleccionar otra cuenta TD de otra compañía ni crear una cuenta ficticia.
+export function cataleyaTdAccounts(entities: Entity[], accounts: PaymentAccount[]): PaymentAccount[] {
+  const owners = new Set(entities.filter(e =>
+    e.active && e.type === "company" &&
+    /^(cataleya|cataleia)$/i.test(e.name.trim())).map(e=>e.id));
+  return accounts.filter(a=>a.active && owners.has(a.companyId) &&
+    a.name.trim().toUpperCase() === "TD");
+}
+
 export function selectedCashDelta(m: Movement, selectedIds: Set<string>): number {
   if (m.voided) return 0;
   // Cuando una persona anticipa dinero para cubrir un gasto empresarial,
   // el gasto afecta el resultado de la empresa, pero NO su caja hasta el reembolso.
-  const actualPayer = (m.kind === "cost" || m.kind === "expense") && m.paidByEntityId
-    ? m.paidByEntityId : m.fromEntityId;
+  const actualPayer = m.kind === "personal_expense" && m.fundingEntityId
+    ? m.fundingEntityId
+    : (m.kind === "cost" || m.kind === "expense") && m.paidByEntityId
+      ? m.paidByEntityId : m.fromEntityId;
   const outgoing = actualPayer && selectedIds.has(actualPayer) ? m.amountCents : 0;
   const incoming = m.toEntityId && selectedIds.has(m.toEntityId) ? m.amountCents : 0;
   return incoming - outgoing;
