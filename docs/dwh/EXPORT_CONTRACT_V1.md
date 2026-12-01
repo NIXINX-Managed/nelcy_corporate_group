@@ -188,3 +188,35 @@ deben confirmarse después del despliegue antes de declarar GO-LIVE.
 - **Gobernanza**: los casos de deuda, reembolso, gastos personales y fuente de fondos compartida esperan clasificación confirmada. No confundir ingresos bancarios con titularidad contable ni convertir importes `$3,000` en reglas de negocio.
 
 El PR de esta actualización permanece en draft hasta CI exacto, revisión independiente y validación del cambio de reglas con la licencia de Control activa. No se autoriza un deploy de producción por la sola aprobación de las plantillas.
+
+
+## Addendum de separación contable — gastos personales y reembolsos
+
+Los movimientos financieros nuevos siguen dentro de una única `fact_movement` y conservan un único `movement_id`.
+
+| Naturaleza | Origen / destino | Resultado de la compañía | Variación de caja |
+| --- | --- | --- | --- |
+| `personal_expense` | Persona → beneficiario externo | No afecta | Sale de la cuenta personal |
+| `cost` / `expense` con `paidByEntityId` | Empresa contabiliza, persona adelanta efectivo | Reconoce costo/gasto una vez | Sale de la persona, no de la empresa |
+| `reimbursement` con `reimbursedMovementId` | Empresa → misma persona | No añade otro gasto | Sale de empresa y llega a la persona |
+| `liability_payment` | Empresa → gobierno | No registra otro costo operativo | Sale de empresa |
+| `loan_repayment` | Prestatario → prestamista (`loanId`) | No añade gasto | Transferencia de efectivo entre entidades |
+
+Se agregan al esquema BigQuery de `fact_movement` dos campos STRING/NULLABLE:
+`paid_by_entity_id`, `reimbursed_movement_id`. La tabla `dim_category`
+admite `category_kind=personal_expense`; `dim_payment_account.company_id`
+puede referenciar una entidad personal según su identificador existente (nombre
+de campo legado, no implica que la cuenta personal pertenezca a una empresa).
+No se realizan backfills ni migraciones automáticas.
+
+Las nuevas plantillas Excel **separadas** son `NELCY-SPECIAL-TAX-1`,
+`NELCY-SPECIAL-LOAN-1`, `NELCY-SPECIAL-PERSONAL-1` y
+`NELCY-SPECIAL-REIMB-1`; se suman a Income v6 y Cost/Expense v7.
+El reembolso está limitado al **importe completo de un gasto original**
+y solo se permite una vez mediante documento determinista `reimb_<originalId>`.
+No admite reembolsos parciales ni correcciones que cambien el importe/pagador
+de un adelanto ya reembolsado. La interfaz y las reglas deben estar sincronizadas.
+
+El diseño de exportación **no** equivale a sincronización diaria BigQuery,
+ni a aprobación fiscal de tratamiento HST. El proceso automático de ingestión
+a un DW de cada cliente sigue siendo un proyecto separado.
