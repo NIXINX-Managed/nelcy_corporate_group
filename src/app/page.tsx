@@ -26,6 +26,22 @@ import { CustomerImport } from "@/components/customer-import";
 import { WarehouseExport } from "@/components/warehouse-export";
 import { MovementActions } from "@/components/movement-actions";
 
+const columnPreferenceKey = (uid: string, view: string) =>
+  JSON.stringify(["nelcy.history.columns.v1", organizationId, uid, view]);
+
+function readColumnPreferences(uid: string) {
+  const preferences: Record<string, string[]> = {};
+  for (const view of ["all", ...Object.keys(movementLabels)]) {
+    try {
+      const value = JSON.parse(localStorage.getItem(columnPreferenceKey(uid, view)) ?? "null");
+      if (Array.isArray(value) && value.length && value.every(column => typeof column === "string")) {
+        preferences[view] = value;
+      }
+    } catch { /* Una preferencia ilegible conserva la vista predeterminada. */ }
+  }
+  return preferences;
+}
+
 type Tab = "dashboard" | "movements" | "entities" | "categories" | "customers" | "warehouse";
 type Status = "loading" | "login" | "unauthorized" | "ready" | "config-error";
 
@@ -125,6 +141,7 @@ export default function Home() {
       const today = dateToday();
       setYear((previous) => previous || today.slice(0, 4));
       setEntryDate((previous) => previous || today);
+      setColumnsByView(current ? readColumnPreferences(current.uid) : {});
       setUser(current);
       setStatus(current ? "loading" : "login");
       if (!current) setRole(null);
@@ -294,7 +311,8 @@ export default function Home() {
   const availableColumns = Object.keys(cells);
   const defaults = showExpenses ? defaultExpenseColumns : availableColumns;
   const selectedColumns = columnsByView[historyView] ?? defaults;
-  const visibleColumns = availableColumns.filter(column => selectedColumns.includes(column));
+  const matchingColumns = availableColumns.filter(column => selectedColumns.includes(column));
+  const visibleColumns = matchingColumns.length ? matchingColumns : defaults;
   const dataColumns = availableColumns.filter(column => column !== "Acciones");
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const term = normalize(search.trim());
@@ -315,7 +333,13 @@ export default function Home() {
   const currentPage = Math.min(page, pages);
   const start = (currentPage - 1) * pageSize;
   function selectColumns(columns: string[]) {
-    if (columns.length) setColumnsByView(previous => ({ ...previous, [historyView]: columns }));
+    if (!user || !columns.length) return;
+    setColumnsByView(previous => ({ ...previous, [historyView]: columns }));
+    try {
+      localStorage.setItem(columnPreferenceKey(user.uid, historyView), JSON.stringify(columns));
+    } catch {
+      setNotice("El navegador no pudo guardar tus columnas. La selección se conservará durante esta sesión.");
+    }
   }
   const perspectiveLabel = selectedEntity === "companies" ? "Todas las empresas" :
     selectedEntity === "all" ? "Consolidado general · Empresas + personal" :
