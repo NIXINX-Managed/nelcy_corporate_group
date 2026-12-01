@@ -20,3 +20,7 @@ La plantilla de carga tiene columnas fijas y metadatos de empresa. El reporte de
 Comparar el punto base con la revisión actual mediante git diff. Para una reversión parcial, seleccionar únicamente los bloques indicados y volver a ejecutar la compilación y las pruebas de importación. Para una reversión completa del cambio, revertir el PR en una nueva revisión y publicarla mediante el flujo habitual. Evitar restablecer main a la fuerza porque descartaría trabajo posterior. Ante una urgencia, el despliegue base identificado permite restaurar la aplicación en Vercel y después reconciliar Git. La aplicación base solo entiende las plantillas disponibles antes de v8.
 
 Registrar las decisiones posteriores en este documento con fecha, PR o commit, partes conservadas y partes retiradas.
+
+### 1 de diciembre de 2026 · Edición desde el encabezado
+
+Base 6adf69b385c75c4e21f5b7066507056e139553a3. En Movimientos, cada encabezado permite ocultar su columna. Editar columnas permite recuperarla o restablecer la vista. La selección es independiente por tipo de movimiento mientras la pantalla está abierta. El selector incluye Ingresos y los demás tipos registrados. Para revertir esta interfaz, revertir el commit de la rama ui/columnas-historial.
