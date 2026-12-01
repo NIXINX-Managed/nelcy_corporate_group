@@ -46,7 +46,7 @@ function date(v:unknown):string{
   return Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==s?"":s;
 }
 async function idFor(parts:string[]):Promise<string>{
-  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(parts.join("|"))));
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(parts.join("\u001f"))));
   return "imp_"+Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("").slice(0,40);
 }
 async function excel(){return (await import("exceljs")).default;}
@@ -213,10 +213,13 @@ export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:Sp
       ...(paymentMethodId?{paymentMethodId}:{}),...(folio?{userFolio:folio}:{}),
       ...(refId?{reimbursedMovementId:refId}:{}),
     };
-    const docId=kind==="reimbursement"&&refId?"reimb_"+refId:await idFor([
-      organizationId,kind,from?.id??"",to?.id??"",folio?("folio:"+norm(folio)):(d+"|"+amountCents+
-      "|"+counterparty+"|"+description+"|"+(loanId??"")+"|"+(categoryId??"")+
-      "|"+fromAccountId+"|"+toAccountId+"|"+paymentMethodId)]);
+    // Los folios conservan exactamente la identidad utilizada por layouts históricos.
+    // Sin folio, incluir los atributos financieros para evitar colisiones entre conceptos.
+    const docId=kind==="reimbursement"&&refId?"reimb_"+refId:await idFor(folio
+      ? [organizationId,"folio",kind,from?.id??"",to?.id??"",norm(folio)]
+      : [organizationId,"especial-sin-folio",kind,from?.id??"",to?.id??"",d,
+        String(amountCents),norm(counterparty),norm(description),loanId??"",
+        categoryId??"",fromAccountId,toAccountId,paymentMethodId]);
     if(existingIds.has(docId))errs.push("Movimiento ya importado.");
     if(seen.has(docId))errs.push("Movimiento duplicado en el archivo.");
     seen.add(docId);
