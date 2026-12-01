@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
 import ExcelJS from "exceljs";
+import { createHash } from "node:crypto";
 
 function transpile(path,aliases={}){
   const src=fs.readFileSync(new URL("../"+path,import.meta.url),"utf8");
@@ -177,4 +178,40 @@ test("same special tax folio from two different companies has distinct determini
 test("personal expense editing always normalizes destination to null",()=>{
   const src=fs.readFileSync(new URL("../src/components/movement-actions.tsx",import.meta.url),"utf8");
   assert.match(src,/function outgoingEntity[^\n]*kind === "personal_expense" \? null : value/);
+});
+
+test("special workbook preserves historical layout v3/v5 folio IDs and refuses reimport",async()=>{
+  const oldId=(kind,from,to,folio)=>"imp_"+createHash("sha256").update(
+    ["nelcy-group","folio",kind,from,to,folio.toLocaleLowerCase("es")].join("\u001f")).digest("hex").slice(0,40);
+
+  const taxHeaders=["Fecha (AAAA-MM-DD)","Concepto de impuesto/obligación","Beneficiario (CRA u otro)",
+    "Total pagado (CAD)","Cuenta de salida (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"];
+  const tax=workbook("liability_payment","cat");
+  tax.sheet.addRow(taxHeaders);
+  tax.sheet.addRow(["2026-11-20","HST payable","CRA",100,"","","A001","Tax"]);
+  const taxId=oldId("liability_payment","cat","","A001");
+  const taxMovement={id:taxId,date:"2026-11-20",kind:"liability_payment",
+    fromEntityId:"cat",toEntityId:null,categoryId:null,loanId:null,
+    counterparty:"CRA",description:"HST payable — Tax",amountCents:10000,taxCents:0,createdBy:"operator",userFolio:"A001"};
+  const resTax=await parse(tax.wb,"liability_payment",[original,loan,taxMovement]);
+  assert.equal(resTax.rows[0].docId,taxId);
+  assert.ok(resTax.rows[0].errors.some(e=>e.includes("ya importado")));
+
+  const loanSheet=workbook("loan_repayment");
+  loanSheet.sheet.addRow(["Fecha (AAAA-MM-DD)","Préstamo original","Abono pagado (CAD)",
+    "Cuenta de salida (opcional)","Cuenta de recepción (opcional)",
+    "Forma de pago (opcional)","Folio (opcional)","Observaciones"]);
+  loanSheet.sheet.addRow(["2026-11-22","loan-1",200,"","","","R001","Repayment"]);
+  const repaymentId=oldId("loan_repayment","properties","cat","R001");
+  const repayment={id:repaymentId,date:"2026-11-22",kind:"loan_repayment",
+    fromEntityId:"properties",toEntityId:"cat",categoryId:null,loanId:"loan-1",
+    counterparty:"Properties",description:"Repayment",amountCents:20000,taxCents:0,createdBy:"operator",userFolio:"R001"};
+  const resLoan=await parse(loanSheet.wb,"loan_repayment",[original,loan,repayment]);
+  assert.equal(resLoan.rows[0].docId,repaymentId);
+  assert.ok(resLoan.rows[0].errors.some(e=>e.includes("ya importado")));
+});
+
+test("ledger table prioritizes stored counterparty snapshot over changed supplier catalog name",()=>{
+  const src=fs.readFileSync(new URL("../src/app/page.tsx",import.meta.url),"utf8");
+  assert.match(src,/m\.counterparty \|\| \(m\.supplierId \? suppliers\.find/);
 });
