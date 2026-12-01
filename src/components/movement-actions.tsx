@@ -235,7 +235,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
   </>;
 }
 function incomingEntity(kind: Movement["kind"], value: string): string | null { return kind === "income" ? null : value; }
-function outgoingEntity(kind: Movement["kind"], value: string): string | null { return kind === "cost" || kind === "expense" || kind === "liability_payment" ? null : value; }
+function outgoingEntity(kind: Movement["kind"], value: string): string | null { return kind === "cost" || kind === "expense" || kind === "liability_payment" || kind === "personal_expense" ? null : value; }
 
 function snapshotFields(d: DocumentData) {
   return {
