@@ -1,5 +1,6 @@
 import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType, Supplier } from "@/lib/finance";
 import { dollarsToCents, movementLabels } from "@/lib/finance";
+import { downloadSpecialLayout, isSpecialKind, isSpecialVersion, parseSpecialWorkbook } from "@/lib/special-excel";
 
 export const BULK_VERSION = "NELCY-LAYOUT-5";
 export const INCOME_LAYOUT_VERSION = "NELCY-LAYOUT-6";
@@ -35,7 +36,7 @@ const OLD_BULK_HEADERS = [
 ] as const;
 const PAYMENT_HEADERS = ["Cuenta origen (opcional)", "Cuenta destino (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
 const INCOME_PAYMENT_HEADERS = ["Cuenta de recepción (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
-const COST_PAYMENT_HEADERS = ["Cuenta de salida (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)"] as const;
+const COST_PAYMENT_HEADERS = ["Cuenta de salida (opcional)", "Forma de pago (opcional)", "Clasificación (opcional)", "Pagado por persona (opcional)"] as const;
 const HST_HEADER = "HST incluido (CAD) (opcional)";
 export const MAX_IMPORT_ROWS = 1000;
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -56,6 +57,8 @@ export type ImportableMovement = {
   userFolio?: string;
   customerId?: string;
   supplierId?: string;
+  paidByEntityId?: string;
+  reimbursedMovementId?: string;
   fromAccountId?: string;
   toAccountId?: string;
   paymentMethodId?: string;
@@ -160,6 +163,9 @@ function filenameDownload(data: BlobPart, filename: string) {
 
 export async function downloadLayout(kind: MovementKind, entities: Entity[], categories: Category[], customers: Customer[], movements: Movement[], scopedEntityId = "",
   accounts: PaymentAccount[] = [], methods: PaymentMethod[] = [], types: MovementType[] = [], suppliers: Supplier[] = []) {
+  if (isSpecialKind(kind)) {
+    return downloadSpecialLayout(kind,entities,categories,accounts,methods,movements,scopedEntityId);
+  }
   if (ordinaryKinds.includes(kind)) {
     return downloadScopedLayout(kind, scopedEntityId, entities, categories, customers, accounts, methods, types, suppliers);
   }
@@ -276,16 +282,18 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   const activeMethods=methods.filter(m=>m.active);
   const activeTypes=types.filter(t=>t.active&&t.kind===kind);
   const activeSuppliers=suppliers.filter(p=>p.active).sort((a,b)=>a.name.localeCompare(b.name));
+  const activePeople=entities.filter(e=>e.active&&e.type==="personal");
   const clients = kind === "income" ? customers.filter((c)=>c.active && c.companyId===company.id).sort((a,b)=>a.name.localeCompare(b.name)) : [];
   const catalog = wb.addWorksheet("Catalogos");
-  catalog.columns = [{header:"Conceptos",width:56},{header:"Clientes de esta empresa",width:80},{header:"Cuentas",width:60},{header:"Formas de pago",width:52},{header:"Clasificaciones",width:54},{header:"Proveedores frecuentes",width:56}];
-  for(let i=0;i<Math.max(cats.length,clients.length,activeAccounts.length,activeMethods.length,activeTypes.length,activeSuppliers.length);i++) catalog.addRow([
+  catalog.columns = [{header:"Conceptos",width:56},{header:"Clientes de esta empresa",width:80},{header:"Cuentas",width:60},{header:"Formas de pago",width:52},{header:"Clasificaciones",width:54},{header:"Proveedores frecuentes",width:56},{header:"Personas que adelantan pagos",width:66}];
+  for(let i=0;i<Math.max(cats.length,clients.length,activeAccounts.length,activeMethods.length,activeTypes.length,activeSuppliers.length,activePeople.length);i++) catalog.addRow([
     cats[i] ? token(cats[i].id,cats[i].name):"",
     clients[i] ? customerToken(clients[i],entities):"",
     activeAccounts[i] ? token(activeAccounts[i].id,activeAccounts[i].name):"",
     activeMethods[i] ? token(activeMethods[i].id,activeMethods[i].name):"",
     activeTypes[i] ? token(activeTypes[i].id,activeTypes[i].name):"",
     activeSuppliers[i] ? token(activeSuppliers[i].id,activeSuppliers[i].name):"",
+    activePeople[i] ? token(activePeople[i].id,activePeople[i].name):"",
   ]);
   catalog.getRow(1).font = {bold:true,color:{argb:"FFFFFFFF"}};
   catalog.getRow(1).fill = {type:"pattern",pattern:"solid",fgColor:{argb:"FF244C7D"}};
@@ -293,7 +301,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
     ? [...scopedHeaders(kind, INCOME_LAYOUT_VERSION), ...INCOME_PAYMENT_HEADERS]
     : [...scopedHeaders(kind, COST_EXPENSE_LAYOUT_VERSION), HST_HEADER, ...COST_PAYMENT_HEADERS];
   const ws = wb.addWorksheet("Movimientos", {views:[{state:"frozen",ySplit:1}]});
-  const widths = kind === "income" ? [22,54,24,28,80,65,50,48,54] : [22,54,24,28,65,65,24,50,48,54];
+  const widths = kind === "income" ? [22,54,24,28,80,65,50,48,54] : [22,54,24,28,65,65,24,50,48,54,58];
   ws.columns = headers.map((header,i)=>({header,width:widths[i]}));
   ws.getRow(1).height=32;
   ws.getRow(1).font={bold:true,color:{argb:"FFFFFFFF"}};
@@ -305,6 +313,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
   if(activeMethods.length)wb.definedNames.add(`Catalogos!$D$2:$D${activeMethods.length+1}`,"ListaMetodos");
   if(activeTypes.length)wb.definedNames.add(`Catalogos!$E$2:$E${activeTypes.length+1}`,"ListaTipos");
   if(activeSuppliers.length)wb.definedNames.add(`Catalogos!$F$2:$F${activeSuppliers.length+1}`,"ListaProveedores");
+  if(activePeople.length)wb.definedNames.add(`Catalogos!$G$2:$G${activePeople.length+1}`,"ListaPersonas");
   for (let row=2;row<=501;row++) {
     ws.getCell(row,1).numFmt="yyyy-mm-dd";
     ws.getCell(row,3).numFmt="#,##0.00";
@@ -317,6 +326,7 @@ async function downloadScopedLayout(kind: MovementKind, entityId: string, entiti
     if(activeAccounts.length)for(const col of accountColumns)ws.getCell(row,col).dataValidation={type:"list",allowBlank:true,formulae:["ListaCuentas"]};
     if(activeMethods.length)ws.getCell(row,kind==="income"?8:9).dataValidation={type:"list",allowBlank:true,formulae:["ListaMetodos"]};
     if(activeTypes.length)ws.getCell(row,kind==="income"?9:10).dataValidation={type:"list",allowBlank:true,formulae:["ListaTipos"]};
+    if(kind!=="income"&&activePeople.length)ws.getCell(row,11).dataValidation={type:"list",allowBlank:true,formulae:["ListaPersonas"]};
   }
   const data = await wb.xlsx.writeBuffer();
   const safeName = company.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").slice(0,35).replace(/^-|-$/g,"") || "empresa";
@@ -337,6 +347,7 @@ const signature = (m: ImportableMovement | Movement) => {
   // movimientos sin folio ya importados con layouts v2.
   if (m.customerId) fields.push(m.customerId);
   if (m.supplierId) fields.push("proveedor",m.supplierId);
+  if (m.paidByEntityId) fields.push("adelanto",m.paidByEntityId);
   if (m.fromAccountId || m.toAccountId || m.paymentMethodId || m.movementTypeId)
     fields.push("pagos",m.fromAccountId??"",m.toAccountId??"",m.paymentMethodId??"",m.movementTypeId??"");
   return fields.join("\u001f");
@@ -356,6 +367,10 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
     throw new Error("Formato no reconocido. Descarga el layout de Nelcy y coloca allí tus registros.");
   }
   const kind = trimValue(info.getCell("B2").value) as MovementKind;
+  if(isSpecialVersion(layoutVersion)) {
+    if(!isSpecialKind(kind)) throw new Error("Tipo financiero de plantilla especial inválido.");
+    return parseSpecialWorkbook(wb,kind,entities,categories,accounts,methods,existing,orgId);
+  }
   if (!ALL_KINDS.includes(kind)) throw new Error("El tipo de movimiento del layout no es válido.");
   const scoped = layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === PREVIOUS_SCOPED_VERSION;
   if (layoutVersion === INCOME_LAYOUT_VERSION && kind !== "income") throw new Error("La plantilla v6 solamente admite ingresos.");
@@ -372,7 +387,8 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const isNewIncomeLayout = layoutVersion === INCOME_LAYOUT_VERSION;
   const isNewCostLayout = layoutVersion === COST_EXPENSE_LAYOUT_VERSION;
   const paymentHeaders = isNewIncomeLayout ? INCOME_PAYMENT_HEADERS : isNewCostLayout ? COST_PAYMENT_HEADERS : PAYMENT_HEADERS;
-  const hasPayments = paymentHeaders.every((h,i)=>trimValue(ws.getCell(1,extraStart+i).value)===h);
+  const hasPayments = (isNewCostLayout?paymentHeaders.slice(0,3):paymentHeaders).every((h,i)=>trimValue(ws.getCell(1,extraStart+i).value)===h);
+  const hasFundingColumn = isNewCostLayout && trimValue(ws.getCell(1,extraStart+3).value)===COST_PAYMENT_HEADERS[3];
   if ((isNewIncomeLayout || isNewCostLayout) && !hasPayments) throw new Error("La plantilla nueva tiene columnas incompletas o renombradas.");
   // Las plantillas históricas v2-v5 conservan exactamente su interpretación.
   if (ws.rowCount > MAX_IMPORT_ROWS + 1) throw new Error(`Máximo ${MAX_IMPORT_ROWS} filas por archivo. Divide la carga.`);
@@ -415,7 +431,8 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
     const warnings: string[] = [];
     if (values.some(isFormula)) errors.push("No se admiten fórmulas en los campos de captura; pega valores.");
     if (hasHstColumn && isFormula(ws.getCell(row,headers.length+1).value)) errors.push("HST no puede contener fórmulas.");
-    if (hasPayments && paymentHeaders.some((_,i)=>isFormula(ws.getCell(row,extraStart+i).value))) errors.push("Cuentas, método y clasificación deben ser valores, no fórmulas.");
+    if (hasPayments && paymentHeaders.slice(0,isNewCostLayout?3:paymentHeaders.length).some((_,i)=>isFormula(ws.getCell(row,extraStart+i).value))) errors.push("Cuentas, método y clasificación deben ser valores, no fórmulas.");
+    if(hasFundingColumn && isFormula(ws.getCell(row,extraStart+3).value)) errors.push("La persona que adelantó el pago no puede contener fórmulas.");
     const userFolio = trimValue(values[0]);
     if (userFolio.length > 100) errors.push("El folio del usuario supera 100 caracteres.");
     const date = dateValue(values[1]);
@@ -452,15 +469,19 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
       errors.push("La contraparte no coincide con el cliente elegido. Déjala vacía o escribe el nombre del cliente.");
     }
     const loan = loanFromText(loanText, existing);
+    const personalPayeeText=hasFundingColumn?trimValue(ws.getCell(row,extraStart+3).value):"";
+    const personalPayer=personalPayeeText?pickByName(personalPayeeText,entities.filter(e=>e.type==="personal"&&e.active)):null;
+    if(personalPayeeText&&!personalPayer)errors.push("La persona que adelantó el pago es inválida.");
     const paymentTexts = !hasPayments ? ["","","",""] : isNewIncomeLayout || isNewCostLayout
       ? isNewIncomeLayout
         ? ["", ...INCOME_PAYMENT_HEADERS.map((_,i)=>trimValue(ws.getCell(row,extraStart+i).value))]
-        : [trimValue(ws.getCell(row,extraStart).value),"",...COST_PAYMENT_HEADERS.slice(1).map((_,i)=>trimValue(ws.getCell(row,extraStart+i+1).value))]
+        : [trimValue(ws.getCell(row,extraStart).value),"",...COST_PAYMENT_HEADERS.slice(1,3).map((_,i)=>trimValue(ws.getCell(row,extraStart+i+1).value))]
       : PAYMENT_HEADERS.map((_,i)=>trimValue(ws.getCell(row,extraStart+i).value));
     const accountFrom = paymentTexts[0] ? pickByName(paymentTexts[0], accounts.filter(a=>a.companyId===from?.id)) : null;
     const accountTo = paymentTexts[1] ? pickByName(paymentTexts[1], accounts.filter(a=>a.companyId===to?.id)) : null;
     const method = paymentTexts[2] ? pickByName(paymentTexts[2], methods) : null;
     const financialType = paymentTexts[3] ? pickByName(paymentTexts[3],types.filter(t=>t.kind===kind)) : null;
+    if(personalPayer&&paymentTexts[0])errors.push("Un gasto adelantado por una persona no debe descontarse también de la cuenta de la empresa.");
     if (paymentTexts[0] && (!accountFrom || !accountFrom.active)) errors.push("Cuenta de origen desconocida, inactiva o de otra compañía.");
     if (paymentTexts[1] && (!accountTo || !accountTo.active)) errors.push("Cuenta de destino desconocida, inactiva o de otra compañía.");
     if (paymentTexts[2] && (!method || !method.active)) errors.push("Forma de pago desconocida o inactiva.");
@@ -504,6 +525,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
       amountCents, taxCents, counterparty, description,
       ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
       ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
+      ...(personalPayer ? { paidByEntityId: personalPayer.id } : {}),
       ...(accountFrom ? { fromAccountId: accountFrom.id } : {}),
       ...(accountTo ? { toAccountId: accountTo.id } : {}),
       ...(method ? { paymentMethodId: method.id } : {}),
