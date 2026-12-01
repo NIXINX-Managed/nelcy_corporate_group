@@ -41,6 +41,13 @@ service cloud.firestore {
         get(customerDoc(orgId, customerId)).data.companyId == entityId;
     }
 
+    function supplierDoc(orgId, supplierId) {
+      return /databases/$(database)/documents/organizations/$(orgId)/suppliers/$(supplierId);
+    }
+    function validSupplierForCost(orgId, kind, supplierId) {
+      return (kind == 'cost' || kind == 'expense') &&
+        supplierId is string && exists(supplierDoc(orgId, supplierId));
+    }
     function paymentAccountDoc(orgId, accountId) {
       return /databases/$(database)/documents/organizations/$(orgId)/paymentAccounts/$(accountId);
     }
@@ -151,7 +158,7 @@ service cloud.firestore {
           'counterparty','description','amountCents','taxCents','createdAt','createdBy',
           'externalRef','importBatchId','importRow','userFolio','customerId',
           'revision','voided','voidReason','updatedBy','updatedAt',
-          'fromAccountId','toAccountId','paymentMethodId','movementTypeId'
+          'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId'
         ]) &&
         d.keys().hasAll([
           'date','kind','fromEntityId','toEntityId','categoryId','loanId',
@@ -167,6 +174,8 @@ service cloud.firestore {
         d.createdBy is string && d.createdAt is timestamp &&
         (!d.keys().hasAny(['customerId']) ||
           (d.kind == 'income' && validCustomerForIncome(orgId, d.customerId, d.toEntityId))) &&
+        (!d.keys().hasAny(['supplierId']) ||
+          validSupplierForCost(orgId, d.kind, d.supplierId)) &&
         (!d.keys().hasAny(['fromAccountId']) ||
           (d.kind != 'income' && validAccountForEntity(orgId, d.fromAccountId, d.fromEntityId))) &&
         (!d.keys().hasAny(['toAccountId']) ||
@@ -234,6 +243,7 @@ service cloud.firestore {
         'counterparty': d.counterparty, 'description': d.description,
         'amountCents': d.amountCents, 'taxCents': d.taxCents,
         'customerId': d.get('customerId', ''),
+        'supplierId': d.get('supplierId', ''),
         'fromAccountId': d.get('fromAccountId', ''),
         'toAccountId': d.get('toAccountId', ''),
         'paymentMethodId': d.get('paymentMethodId', ''),
@@ -254,7 +264,7 @@ service cloud.firestore {
           'date','fromEntityId','toEntityId','categoryId',
           'customerId','counterparty','description','amountCents','taxCents',
           'voided','voidReason','revision','updatedBy','updatedAt',
-          'fromAccountId','toAccountId','paymentMethodId','movementTypeId'
+          'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId'
         ]) &&
         d.kind == old.kind && d.loanId == old.loanId &&
         d.createdAt == old.createdAt && d.createdBy == old.createdBy &&
@@ -325,6 +335,12 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /suppliers/{supplierId} {
+        allow get, list: if isMember(orgId);
+        allow create: if isWriter(orgId) && validNamedCatalogCreate(orgId, 'suppliers');
+        allow update: if isWriter(orgId) && validNamedCatalogUpdate();
+        allow delete: if false;
+      }
       match /paymentAccounts/{accountId} {
         allow get, list: if isMember(orgId);
         allow create: if isWriter(orgId) && validNamedCatalogCreate(orgId, 'paymentAccounts');
