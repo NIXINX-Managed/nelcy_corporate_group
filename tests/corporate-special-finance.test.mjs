@@ -158,3 +158,23 @@ test("old and new category catalog Excel headers are both accepted",async()=>{
     if(header.includes("personal"))assert.equal(rows[1].type,"personal_expense");
   }
 });
+
+test("same special tax folio from two different companies has distinct deterministic IDs",async()=>{
+  const heads=["Fecha (AAAA-MM-DD)","Concepto de impuesto/obligación","Beneficiario (CRA u otro)",
+    "Total pagado (CAD)","Cuenta de salida (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"];
+  const make=async (company)=>{
+    const {wb,sheet}=workbook("liability_payment",company);
+    sheet.addRow(heads);sheet.addRow(["2026-11-20","HST remittance","CRA",100,"","","001","Tax period"]);
+    return parse(wb,"liability_payment");
+  };
+  const a=await make("cat"),b=await make("properties");
+  assert.deepEqual(a.rows[0].errors,[]);
+  assert.deepEqual(b.rows[0].errors,[]);
+  assert.notEqual(a.rows[0].docId,b.rows[0].docId);
+  assert.equal(a.rows[0].data.fromEntityId,"cat");
+  assert.equal(b.rows[0].data.fromEntityId,"properties");
+});
+test("personal expense editing always normalizes destination to null",()=>{
+  const src=fs.readFileSync(new URL("../src/components/movement-actions.tsx",import.meta.url),"utf8");
+  assert.match(src,/function outgoingEntity[^\n]*kind === "personal_expense" \? null : value/);
+});
