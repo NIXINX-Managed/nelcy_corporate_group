@@ -77,10 +77,10 @@ service cloud.firestore {
         d.active == true &&
         d.createdBy == request.auth.uid && d.createdAt == request.time &&
         (catalog == 'paymentAccounts' ?
-          (d.keys().hasAll(['companyId']) && !d.keys().hasAny(['kind']) && activeCompany(orgId,d.companyId)) :
+          (d.keys().hasAll(['companyId']) && !d.keys().hasAny(['kind']) && activeEntity(orgId,d.companyId)) :
         catalog == 'movementTypes' ?
           (d.keys().hasAll(['kind']) && !d.keys().hasAny(['companyId']) &&
-           d.kind in ['income','cost','expense','transfer','loan','loan_repayment','personal_draw','account_transfer','liability_payment']) :
+           d.kind in ['income','cost','expense','transfer','loan','loan_repayment','personal_draw','account_transfer','liability_payment','personal_expense','reimbursement']) :
           (!d.keys().hasAny(['kind','companyId'])));
     }
     function validNamedCatalogUpdate() {
@@ -123,7 +123,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['name','kind','active','createdAt','createdBy']) &&
         d.keys().hasAll(['name','kind','active','createdAt','createdBy']) &&
         d.name is string && d.name.size() > 0 && d.name.size() <= 100 &&
-        d.kind in ['income','cost','expense'] && d.active is bool &&
+        d.kind in ['income','cost','expense','personal_expense'] && d.active is bool &&
         d.createdBy == request.auth.uid && d.createdAt == request.time;
     }
     function validCustomerFields(d) {
@@ -158,14 +158,15 @@ service cloud.firestore {
           'counterparty','description','amountCents','taxCents','createdAt','createdBy',
           'externalRef','importBatchId','importRow','userFolio','customerId',
           'revision','voided','voidReason','updatedBy','updatedAt',
-          'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId'
+          'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId',
+          'paidByEntityId','reimbursedMovementId'
         ]) &&
         d.keys().hasAll([
           'date','kind','fromEntityId','toEntityId','categoryId','loanId',
           'counterparty','description','amountCents','taxCents','createdAt','createdBy'
         ]) &&
         d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        d.kind in ['income','cost','expense','transfer','loan','loan_repayment','personal_draw','account_transfer','liability_payment'] &&
+        d.kind in ['income','cost','expense','transfer','loan','loan_repayment','personal_draw','account_transfer','liability_payment','personal_expense','reimbursement'] &&
         d.amountCents is int && d.amountCents > 0 && d.amountCents <= 100000000000 &&
         d.taxCents is int && d.taxCents >= 0 && d.taxCents <= d.amountCents &&
         (d.kind in ['income','cost','expense'] ? d.taxCents < d.amountCents : d.taxCents == 0) &&
@@ -176,8 +177,13 @@ service cloud.firestore {
           (d.kind == 'income' && validCustomerForIncome(orgId, d.customerId, d.toEntityId))) &&
         (!d.keys().hasAny(['supplierId']) ||
           validSupplierForCost(orgId, d.kind, d.supplierId)) &&
+        (!d.keys().hasAny(['paidByEntityId']) ||
+          (d.kind in ['cost','expense'] && activeCompany(orgId,d.fromEntityId) &&
+            activePersonal(orgId,d.paidByEntityId) && !d.keys().hasAny(['fromAccountId']))) &&
+        (!d.keys().hasAny(['reimbursedMovementId']) || d.kind == 'reimbursement') &&
         (!d.keys().hasAny(['fromAccountId']) ||
-          (d.kind != 'income' && validAccountForEntity(orgId, d.fromAccountId, d.fromEntityId))) &&
+          (d.kind != 'income' && !d.keys().hasAny(['paidByEntityId']) &&
+            validAccountForEntity(orgId, d.fromAccountId, d.fromEntityId))) &&
         (!d.keys().hasAny(['toAccountId']) ||
           (d.kind != 'cost' && d.kind != 'expense' && validAccountForEntity(orgId, d.toAccountId, d.toEntityId))) &&
         (!d.keys().hasAny(['paymentMethodId']) || validPaymentMethodRef(orgId, d.paymentMethodId)) &&
@@ -214,6 +220,19 @@ service cloud.firestore {
           (d.kind == 'liability_payment' && activeCompany(orgId, d.fromEntityId) &&
             d.toEntityId == null && d.categoryId == null && d.loanId == null &&
             d.taxCents == 0) ||
+          (d.kind == 'personal_expense' && activePersonal(orgId, d.fromEntityId) &&
+            d.toEntityId == null && d.loanId == null && d.taxCents == 0 &&
+            validCategoryForMovement(orgId, 'personal_expense', d.categoryId)) ||
+          (d.kind == 'reimbursement' &&
+            d.reimbursedMovementId is string &&
+            exists(movementDoc(orgId,d.reimbursedMovementId)) &&
+            get(movementDoc(orgId,d.reimbursedMovementId)).data.kind in ['cost','expense'] &&
+            get(movementDoc(orgId,d.reimbursedMovementId)).data.get('voided',false) == false &&
+            activeCompany(orgId,d.fromEntityId) && activePersonal(orgId,d.toEntityId) &&
+            get(movementDoc(orgId,d.reimbursedMovementId)).data.fromEntityId == d.fromEntityId &&
+            get(movementDoc(orgId,d.reimbursedMovementId)).data.get('paidByEntityId','') == d.toEntityId &&
+            get(movementDoc(orgId,d.reimbursedMovementId)).data.amountCents == d.amountCents &&
+            d.categoryId == null && d.loanId == null && d.taxCents == 0) ||
           (d.kind == 'loan_repayment' && activeEntity(orgId, d.fromEntityId) &&
             activeEntity(orgId, d.toEntityId) && d.fromEntityId != d.toEntityId &&
             d.categoryId == null && d.taxCents == 0 &&
@@ -225,9 +244,10 @@ service cloud.firestore {
     }
 
 
-    function validMovementCreate(orgId) {
+    function validMovementCreate(orgId, movementId) {
       let d = request.resource.data;
       return validMovementFields(orgId, d) &&
+        (d.kind != 'reimbursement' || movementId == 'reimb_' + d.reimbursedMovementId) &&
         d.createdBy == request.auth.uid && d.createdAt == request.time &&
         !d.keys().hasAny(['revision','voided','voidReason','updatedBy','updatedAt']);
     }
@@ -243,6 +263,8 @@ service cloud.firestore {
         'counterparty': d.counterparty, 'description': d.description,
         'amountCents': d.amountCents, 'taxCents': d.taxCents,
         'customerId': d.get('customerId', ''),
+        'paidByEntityId': d.get('paidByEntityId', ''),
+        'reimbursedMovementId': d.get('reimbursedMovementId', ''),
         'supplierId': d.get('supplierId', ''),
         'fromAccountId': d.get('fromAccountId', ''),
         'toAccountId': d.get('toAccountId', ''),
@@ -258,15 +280,21 @@ service cloud.firestore {
       let old = resource.data;
       let revision = old.get('revision', 0) + 1;
       let audit = getAfter(auditDoc(orgId, movementId, 'r' + string(revision))).data;
-      return old.kind in ['income','cost','expense','transfer','personal_draw','account_transfer','liability_payment'] &&
+      return old.kind in ['income','cost','expense','transfer','personal_draw','account_transfer','liability_payment','personal_expense'] &&
         old.get('voided', false) == false &&
         d.diff(old).affectedKeys().hasOnly([
           'date','fromEntityId','toEntityId','categoryId',
           'customerId','counterparty','description','amountCents','taxCents',
           'voided','voidReason','revision','updatedBy','updatedAt',
-          'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId'
+          'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId',
+          'paidByEntityId','reimbursedMovementId'
         ]) &&
         d.kind == old.kind && d.loanId == old.loanId &&
+        (!old.keys().hasAny(['paidByEntityId']) ||
+         !exists(movementDoc(orgId, 'reimb_' + movementId)) ||
+         (d.get('paidByEntityId','') == old.get('paidByEntityId','') &&
+          d.amountCents == old.amountCents && d.fromEntityId == old.fromEntityId &&
+          d.get('voided',false) == false)) &&
         d.createdAt == old.createdAt && d.createdBy == old.createdBy &&
         d.revision == revision && d.updatedBy == request.auth.uid &&
         d.updatedAt == request.time &&
@@ -287,7 +315,7 @@ service cloud.firestore {
       let updated = getAfter(movementDoc(orgId, movementId)).data;
       return d.keys().hasOnly(['action','reason','revision','createdBy','createdAt','before','after']) &&
         d.keys().hasAll(['action','reason','revision','createdBy','createdAt','before','after']) &&
-        old.kind in ['income','cost','expense','transfer','personal_draw','account_transfer','liability_payment'] &&
+        old.kind in ['income','cost','expense','transfer','personal_draw','account_transfer','liability_payment','personal_expense'] &&
         revisionId == 'r' + string(old.get('revision', 0) + 1) &&
         updated.revision == old.get('revision', 0) + 1 &&
         updated.updatedAt == request.time && updated.updatedBy == request.auth.uid &&
@@ -367,7 +395,7 @@ service cloud.firestore {
       }
       match /movements/{movementId} {
         allow get, list: if isMember(orgId);
-        allow create: if isWriter(orgId) && validMovementCreate(orgId);
+        allow create: if isWriter(orgId) && validMovementCreate(orgId, movementId);
         allow update: if isWriter(orgId) && validMovementUpdate(orgId, movementId);
         allow delete: if false;
         match /audit/{revisionId} {
