@@ -10,13 +10,13 @@ type CatalogType = "entities" | "categories";
 type CatalogEntry = { row: number; name: string; type: string; errors: string[] };
 type Props = { catalogType: CatalogType; entities: Entity[]; categories: Category[]; uid: string };
 const label = (catalogType: CatalogType) => catalogType === "entities" ? "Empresas y personal" : "Conceptos financieros";
-const allowedValues = (catalogType: CatalogType) => catalogType === "entities" ? ["Empresa", "Personal"] : ["Ingreso", "Costo", "Gasto"];
-const catalogHeader = (catalogType: CatalogType) => catalogType === "entities" ? "Tipo (Empresa/Personal)" : "Clasificación (Ingreso/Costo/Gasto)";
+const allowedValues = (catalogType: CatalogType) => catalogType === "entities" ? ["Empresa", "Personal"] : ["Ingreso", "Costo", "Gasto", "Gasto personal"];
+const catalogHeader = (catalogType: CatalogType) => catalogType === "entities" ? "Tipo (Empresa/Personal)" : "Clasificación (Ingreso/Costo/Gasto/Gasto personal)";
 function catalogCode(catalogType: CatalogType, value: string) {
   const clean = normalize(value);
   const values: Record<string,string> = catalogType === "entities" ?
     { empresa: "company", company: "company", personal: "personal" } :
-    { ingreso: "income", ingresos: "income", income: "income", costo: "cost", costos: "cost", cost: "cost", gasto: "expense", gastos: "expense", expense: "expense" };
+    { ingreso: "income", ingresos: "income", income: "income", costo: "cost", costos: "cost", cost: "cost", gasto: "expense", gastos: "expense", expense: "expense", "gasto personal": "personal_expense", "gastos personales": "personal_expense", personal_expense: "personal_expense" };
   return values[clean] ?? "";
 }
 const normalize = (v: string) => v.normalize("NFKC").trim().toLocaleLowerCase("es");
