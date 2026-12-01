@@ -12,7 +12,7 @@ import {
 } from "firebase/auth";
 import {
   type Category, type CategoryKind, type Customer, type Entity, type EntityType,
-  type Movement, type MovementKind, type UserRole, type PaymentAccount, type PaymentMethod, type MovementType,
+  type Movement, type MovementKind, type UserRole, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier,
   categoriesLabels, centsToMoney, dollarsToCents, movementLabels,
   profitability, selectedCashDelta,
 } from "@/lib/finance";
@@ -61,6 +61,7 @@ export default function Home() {
   const [paymentAccounts, setPaymentAccounts] = useState<PaymentAccount[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
   const [movementTypes, setMovementTypes] = useState<MovementType[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [movementMode, setMovementMode] = useState<"single" | "bulk">("single");
   const [year, setYear] = useState("");
@@ -84,6 +85,7 @@ export default function Home() {
   const [movementTypeId, setMovementTypeId] = useState("");
   const [counterparty, setCounterparty] = useState("");
   const [customerId, setCustomerId] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [description, setDescription] = useState("");
   const [userFolio, setUserFolio] = useState("");
 
@@ -161,6 +163,7 @@ export default function Home() {
         subscribe<PaymentAccount>("paymentAccounts", setPaymentAccounts);
         subscribe<PaymentMethod>("paymentMethods", setPaymentMethods);
         subscribe<MovementType>("movementTypes", setMovementTypes);
+        subscribe<Supplier>("suppliers", setSuppliers);
         setStatus("ready");
       } catch (error) {
         if (active) { setStatus("unauthorized"); setNotice(messageFromError(error)); }
@@ -303,6 +306,12 @@ export default function Home() {
       setNotice("Selecciona un cliente activo perteneciente a la compañía que recibe el ingreso.");
       return;
     }
+    const selectedSupplier = (entryKind === "cost" || entryKind === "expense") && supplierId
+      ? suppliers.find((p)=>p.id === supplierId && p.active)
+      : null;
+    if (supplierId && (entryKind !== "cost" && entryKind !== "expense" || !selectedSupplier)) {
+      setNotice("El proveedor seleccionado no está disponible para esta operación."); return;
+    }
     if ((fromAccountId && !paymentAccounts.some(a=>a.id===fromAccountId && a.active && a.companyId===actualFrom)) ||
       (toAccountId && !paymentAccounts.some(a=>a.id===toAccountId && a.active && a.companyId===actualTo)) ||
       (paymentMethodId && !paymentMethods.some(m=>m.id===paymentMethodId && m.active)) ||
@@ -316,8 +325,9 @@ export default function Home() {
         fromEntityId: actualFrom, toEntityId: actualTo,
         categoryId: isOrdinary ? categoryId : null,
         loanId: entryKind === "loan_repayment" ? loanId : null,
-        counterparty: selectedCustomer ? selectedCustomer.name : counterparty.trim(),
+        counterparty: selectedCustomer ? selectedCustomer.name : selectedSupplier ? selectedSupplier.name : counterparty.trim(),
         ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
+        ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
         description: description.trim(),
         ...(userFolio.trim() ? { userFolio: userFolio.trim() } : {}),
         amountCents, taxCents,
@@ -327,7 +337,7 @@ export default function Home() {
         ...(movementTypeId ? { movementTypeId } : {}),
         createdAt: serverTimestamp(), createdBy: user.uid,
       });
-      setAmount(""); setNetAmount(""); setTaxAmount("0"); setFromAccountId(""); setToAccountId(""); setPaymentMethodId(""); setMovementTypeId(""); setCounterparty(""); setCustomerId(""); setDescription(""); setUserFolio(""); setLoanId("");
+      setAmount(""); setNetAmount(""); setTaxAmount("0"); setFromAccountId(""); setToAccountId(""); setPaymentMethodId(""); setMovementTypeId(""); setCounterparty(""); setCustomerId(""); setSupplierId(""); setDescription(""); setUserFolio(""); setLoanId("");
       setNotice("Movimiento guardado en Firestore.");
     } catch (error) { setNotice(messageFromError(error)); }
     finally { setBusy(false); }
@@ -464,8 +474,8 @@ export default function Home() {
 
       {tab === "categories" && <><section className="section-heading"><div><p className="eyebrow">CONFIGURACIÓN</p><h1>Catálogos financieros</h1><p>Conceptos, fuentes bancarias, métodos de pago y clasificaciones.</p></div></section>
         <FinancialCatalogs categories={categories} entities={entities} paymentAccounts={paymentAccounts}
-          paymentMethods={paymentMethods} movementTypes={movementTypes} uid={user?.uid??""} canWrite={canWrite}/>
-        {canWrite && user && <FinancialCatalogImport entities={entities} accounts={paymentAccounts} methods={paymentMethods} types={movementTypes} uid={user.uid}/> }
+          paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user?.uid??""} canWrite={canWrite}/>
+        {canWrite && user && <FinancialCatalogImport entities={entities} accounts={paymentAccounts} methods={paymentMethods} types={movementTypes} suppliers={suppliers} uid={user.uid}/> }
         {canWrite && user && <CatalogImport catalogType="categories" entities={entities} categories={categories} uid={user.uid} />}
       </>}
 
@@ -475,13 +485,13 @@ export default function Home() {
           <button className={movementMode === "single" ? "active" : ""} type="button" onClick={() => setMovementMode("single")}>Captura individual</button>
           <button className={movementMode === "bulk" ? "active" : ""} type="button" onClick={() => setMovementMode("bulk")}>Importación masiva Excel</button>
         </div>}
-        {canWrite && movementMode === "bulk" && user && <BulkImport entities={entities} categories={categories} customers={customers} movements={movements} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} uid={user.uid} selectedEntity={selectedEntity} />}
+        {canWrite && movementMode === "bulk" && user && <BulkImport entities={entities} categories={categories} customers={customers} movements={movements} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user.uid} selectedEntity={selectedEntity} />}
         {canWrite && movementMode === "single" && <form className="movement-form panel" onSubmit={createMovement}><div className="panel-title"><h2>Nuevo movimiento</h2><span>Las modificaciones y anulaciones conservan una bitácora. Préstamos y abonos requieren conciliación especial.</span></div>
           <div className="form-grid">
             <label>Tipo de movimiento<select value={movementTypeId ? "type:"+movementTypeId : entryKind} onChange={(e) => {
               const selected = e.target.value.startsWith("type:") ? movementTypes.find(t=>"type:"+t.id===e.target.value && t.active) : null;
               const nextKind = selected ? selected.kind : e.target.value as MovementKind;
-              setEntryKind(nextKind); setCategoryId(""); setLoanId(""); setCustomerId("");
+              setEntryKind(nextKind); setCategoryId(""); setLoanId(""); setCustomerId(""); setSupplierId("");
               setMovementTypeId(selected?.id??""); setFromAccountId(""); setToAccountId("");
               if(nextKind==="account_transfer")setToEntityId(fromEntityId);
             }}>
@@ -508,6 +518,12 @@ export default function Home() {
                 {incomeCustomers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.code ? ` · ${c.code}` : ""}</option>)}
               </select>
               {incomeCompany && !incomeCustomers.length && <span className="field-hint">No hay clientes activos para esta empresa. Regístralos en Clientes.</span>}
+            </label>}
+            {(entryKind==="cost"||entryKind==="expense") && <label>Proveedor del catálogo (opcional)
+              <select value={supplierId} onChange={e=>{setSupplierId(e.target.value);if(e.target.value)setCounterparty("");}}>
+                <option value="">Proveedor ocasional / sin catálogo</option>
+                {suppliers.filter(p=>p.active).sort((a,b)=>a.name.localeCompare(b.name)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
             </label>}
             {isIncoming && <label>Valor de venta antes de impuestos (CAD)
               <input required value={netAmount} onChange={(e) => setNetAmount(e.target.value)} placeholder="1000.00" inputMode="decimal" />
@@ -544,8 +560,8 @@ export default function Home() {
             </label>
             <label>Folio del usuario (opcional)<input value={userFolio} maxLength={100} onChange={(e) => setUserFolio(e.target.value)} placeholder="Factura, recibo o folio interno" /></label>
             <label>{entryKind === "income" ? "Contraparte libre (si no hay cliente vinculado)" : "Contraparte / proveedor"}
-              <input value={customerId && entryKind === "income" ? customers.find((c) => c.id === customerId)?.name ?? "" : counterparty}
-                disabled={entryKind === "income" && Boolean(customerId)} maxLength={160} onChange={(e) => setCounterparty(e.target.value)}
+              <input value={customerId && entryKind === "income" ? customers.find((c) => c.id === customerId)?.name ?? "" : supplierId && (entryKind==="cost"||entryKind==="expense") ? suppliers.find(p=>p.id===supplierId)?.name??"" : counterparty}
+                disabled={Boolean((entryKind === "income" && customerId) || ((entryKind==="cost"||entryKind==="expense") && supplierId))} maxLength={160} onChange={(e) => setCounterparty(e.target.value)}
                 placeholder={entryKind === "income" ? "Venta general o cliente no registrado" : "Opcional"} />
             </label>
             <label className="wide">Observaciones<input value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} placeholder="Referencia, factura o motivo" /></label>
@@ -556,7 +572,7 @@ export default function Home() {
           <p className="small-note">Historial filtrado por: <strong>{perspectiveLabel}</strong> · {year}. Cambia la vista en la barra superior. Las transferencias se muestran desde ambas entidades, sin duplicarlas en el consolidado.</p>
           <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Concepto</th><th>Folio / referencia</th><th>Cliente</th><th>Contraparte</th><th>Cuenta salida</th><th>Cuenta recepción</th><th>Forma de pago</th><th>Importe</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>{filteredHistory.slice(0, 200).map((m) => <tr key={m.id}>
-              <td>{m.date}</td><td>{movementTypes.find(t=>t.id===m.movementTypeId)?.name??movementLabels[m.kind]}</td><td>{nameOf(m.fromEntityId)}</td><td>{nameOf(m.toEntityId)}</td><td>{kindOf(m.categoryId)}</td><td>{m.userFolio || m.externalRef || "—"}</td><td>{m.customerId ? (m.counterparty || customers.find((c) => c.id === m.customerId)?.name || "—") : "—"}</td><td>{m.counterparty || m.description || "—"}</td><td>{paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—"}</td><td>{paymentAccounts.find(a=>a.id===m.toAccountId)?.name??"—"}</td><td>{paymentMethods.find(a=>a.id===m.paymentMethodId)?.name??"—"}</td><td>{centsToMoney(m.amountCents)}</td><td>{m.voided ? "Anulado" : "Vigente"}</td><td><MovementActions movement={m} entities={entities} categories={categories} customers={customers} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} uid={user?.uid ?? ""} canWrite={canWrite} /></td></tr>)}</tbody></table></div>
+              <td>{m.date}</td><td>{movementTypes.find(t=>t.id===m.movementTypeId)?.name??movementLabels[m.kind]}</td><td>{nameOf(m.fromEntityId)}</td><td>{nameOf(m.toEntityId)}</td><td>{kindOf(m.categoryId)}</td><td>{m.userFolio || m.externalRef || "—"}</td><td>{m.customerId ? (m.counterparty || customers.find((c) => c.id === m.customerId)?.name || "—") : "—"}</td><td>{m.supplierId ? suppliers.find(s=>s.id===m.supplierId)?.name??m.counterparty : m.counterparty || m.description || "—"}</td><td>{paymentAccounts.find(a=>a.id===m.fromAccountId)?.name??"—"}</td><td>{paymentAccounts.find(a=>a.id===m.toAccountId)?.name??"—"}</td><td>{paymentMethods.find(a=>a.id===m.paymentMethodId)?.name??"—"}</td><td>{centsToMoney(m.amountCents)}</td><td>{m.voided ? "Anulado" : "Vigente"}</td><td><MovementActions movement={m} entities={entities} categories={categories} customers={customers} paymentAccounts={paymentAccounts} paymentMethods={paymentMethods} movementTypes={movementTypes} suppliers={suppliers} uid={user?.uid ?? ""} canWrite={canWrite} /></td></tr>)}</tbody></table></div>
           {!filteredHistory.length && <p className="empty">No hay movimientos en la perspectiva y ejercicio seleccionados.</p>}
           {filteredHistory.length > 200 && <p className="small-note">Vista preliminar: se muestran los 200 movimientos más recientes.</p>}
         </section>
