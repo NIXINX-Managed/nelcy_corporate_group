@@ -11,7 +11,7 @@ import {
   type User,
 } from "firebase/auth";
 import {
-  type Category, type CategoryKind, type Customer, type Entity, type EntityType,
+  type Category, type Customer, type Entity, type EntityType,
   type Movement, type MovementKind, type UserRole, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier,
   categoriesLabels, centsToMoney, dollarsToCents, movementLabels,
   profitability, selectedCashDelta,
@@ -577,7 +577,7 @@ export default function Home() {
             </select></label>
             <label>Fecha<input type="date" required value={entryDate} onChange={(e) => setEntryDate(e.target.value)} /></label>
             {needsFrom && entryKind!=="reimbursement" && <label>Entidad de origen<select required value={fromEntityId} onChange={(e) => {setFromEntityId(e.target.value);setFromAccountId("");if(entryKind==="account_transfer"){setToEntityId(e.target.value);setToAccountId("");}}}><option value="">Seleccionar origen</option>
-              {sortedEntities.filter((e) => e.active).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
+              {sortedEntities.filter((e) => e.active && (entryKind==="personal_expense"?e.type==="personal":true)).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
             {needsTo && entryKind!=="reimbursement" && <label>{entryKind==="account_transfer"?"Empresa (misma para origen y destino)":"Entidad de destino"}<select required disabled={entryKind==="account_transfer"} value={toEntityId} onChange={(e) => { setToEntityId(e.target.value); setCustomerId(""); setToAccountId(""); }}><option value="">Seleccionar destino</option>
               {sortedEntities.filter((e) => e.active).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
             {isOrdinary && <label>{entryKind==="personal_expense"?"Concepto personal":"Concepto"}<select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Seleccionar concepto</option>
@@ -647,12 +647,12 @@ export default function Home() {
               <select value={movementTypeId} onChange={e=>setMovementTypeId(e.target.value)}><option value="">Sin clasificación adicional</option>
               {movementTypes.filter(t=>t.active && t.kind===entryKind).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
             </label>
-            <label>Folio del usuario (opcional)<input value={userFolio} maxLength={100} onChange={(e) => setUserFolio(e.target.value)} placeholder="Factura, recibo o folio interno" /></label>
-            <label>{entryKind === "income" ? "Contraparte libre (si no hay cliente vinculado)" : "Contraparte / proveedor"}
+            {entryKind!=="reimbursement"&&<label>Folio del usuario (opcional)<input value={userFolio} maxLength={100} onChange={(e) => setUserFolio(e.target.value)} placeholder="Factura, recibo o folio interno" /></label>}
+            {entryKind!=="reimbursement"&&<label>{entryKind === "income" ? "Referencia del ingreso (si no hay cliente)" : entryKind==="personal_expense"?"Beneficiario personal":"Contraparte / proveedor"}
               <input value={customerId && entryKind === "income" ? customers.find((c) => c.id === customerId)?.name ?? "" : supplierId && (entryKind==="cost"||entryKind==="expense") ? suppliers.find(p=>p.id===supplierId)?.name??"" : counterparty}
                 disabled={Boolean((entryKind === "income" && customerId) || ((entryKind==="cost"||entryKind==="expense") && supplierId))} maxLength={160} onChange={(e) => setCounterparty(e.target.value)}
                 placeholder={entryKind === "income" ? "Venta general o cliente no registrado" : "Opcional"} />
-            </label>
+            </label>}
             <label className="wide">Observaciones<input value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} placeholder="Referencia, factura o motivo" /></label>
           </div><div className="form-actions"><p>Una transferencia interna cambia el efectivo, pero no la utilidad del grupo.</p>
             <button className="button-primary" disabled={busy || !entities.length}>{busy ? "Guardando…" : "Guardar movimiento"}</button></div>
