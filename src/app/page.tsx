@@ -13,7 +13,7 @@ import {
 import {
   type Category, type Customer, type Entity, type EntityType,
   type Movement, type MovementKind, type UserRole, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier,
-  categoriesLabels, centsToMoney, dollarsToCents, movementLabels,
+  categoriesLabels, centsToMoney, dollarsToCents, expenseAmounts, movementLabels,
   profitability, selectedCashDelta,
 } from "@/lib/finance";
 import { firebaseServices, isFirebaseConfigured, organizationId } from "@/lib/firebase";
@@ -78,7 +78,7 @@ export default function Home() {
   const [loanId, setLoanId] = useState("");
   const [amount, setAmount] = useState("");
   const [netAmount, setNetAmount] = useState("");
-  const [taxAmount, setTaxAmount] = useState("0");
+  const [taxAmount, setTaxAmount] = useState("");
   const [fromAccountId, setFromAccountId] = useState("");
   const [toAccountId, setToAccountId] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
@@ -252,6 +252,7 @@ export default function Home() {
   const incomeCompany = entryKind === "income" && entities.some((e) => e.id === toEntityId && e.type === "company" && e.active);
   const incomeCustomers = customers.filter((c) => c.companyId === toEntityId && c.active).sort((a, b) => a.name.localeCompare(b.name));
   const isOrdinary = ["income", "cost", "expense","personal_expense"].includes(entryKind);
+  const expenseValues = expenseAmounts(amount,netAmount,taxAmount);
   const isIncoming = entryKind === "income";
   const isOutgoing = entryKind === "cost" || entryKind === "expense" || entryKind === "liability_payment" || entryKind === "personal_expense";
   const needsTo = !isOutgoing;
@@ -314,13 +315,14 @@ export default function Home() {
       return;
     }
     const amountCents = dollarsToCents(amount);
-    const expenseTaxCents = (entryKind === "cost" || entryKind === "expense") ? dollarsToCents(taxAmount.trim() || "0") : 0;
-    const netCents = !isOrdinary ? amountCents : isIncoming ? dollarsToCents(netAmount) : amountCents - expenseTaxCents;
+    const expenseKind = entryKind === "cost" || entryKind === "expense";
+    const netCents = !isOrdinary ? amountCents : isIncoming ? dollarsToCents(netAmount) :
+      expenseKind ? expenseValues.netCents : amountCents;
     const taxCents = isOrdinary ? amountCents - netCents : 0;
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 100000000000 ||
       !Number.isSafeInteger(netCents) || netCents <= 0 || netCents > amountCents ||
-      (isOutgoing && (!Number.isSafeInteger(expenseTaxCents) || expenseTaxCents < 0))) {
-      setNotice("Revisa el total y el HST: el impuesto no puede superar el total pagado.");
+      (expenseKind && !expenseValues.valid)) {
+      setNotice("Subtotal, total y HST no coinciden. Puedes dejar en blanco subtotal o HST; nunca inventaremos el impuesto.");
       return;
     }
     const actualFrom = needsFrom ? fromEntityId : null;
@@ -396,7 +398,7 @@ export default function Home() {
         ...(movementTypeId ? { movementTypeId } : {}),
         createdAt: serverTimestamp(), createdBy: user.uid,
       });
-      setAmount(""); setNetAmount(""); setTaxAmount("0"); setFromAccountId(""); setToAccountId(""); setPaymentMethodId(""); setMovementTypeId(""); setCounterparty(""); setCustomerId(""); setSupplierId(""); setPaidByEntityId(""); setReimbursedMovementId(""); setDescription(""); setUserFolio(""); setLoanId("");
+      setAmount(""); setNetAmount(""); setTaxAmount(""); setFromAccountId(""); setToAccountId(""); setPaymentMethodId(""); setMovementTypeId(""); setCounterparty(""); setCustomerId(""); setSupplierId(""); setPaidByEntityId(""); setReimbursedMovementId(""); setDescription(""); setUserFolio(""); setLoanId("");
       setNotice("Movimiento guardado en Firestore.");
     } catch (error) { setNotice(messageFromError(error)); }
     finally { setBusy(false); }
@@ -619,19 +621,21 @@ export default function Home() {
             {isIncoming && <label>Valor de venta antes de impuestos (CAD)
               <input required value={netAmount} onChange={(e) => setNetAmount(e.target.value)} placeholder="1000.00" inputMode="decimal" />
             </label>}
+            {(entryKind==="cost"||entryKind==="expense")&&<label>Valor antes de impuestos (CAD) — opcional
+              <input value={netAmount} onChange={e=>setNetAmount(e.target.value)} placeholder="Si lo conoces" inputMode="decimal"/>
+            </label>}
             {entryKind!=="reimbursement"&&<label>{entryKind === "income" ? "Total cobrado (CAD)" : entryKind === "cost" || entryKind === "expense" || entryKind==="personal_expense" ? "Total pagado (CAD)" : "Importe total (CAD)"}
               <input required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1130.00" inputMode="decimal" />
             </label>}
             {(entryKind==="cost"||entryKind==="expense") && <label>HST incluido en el total (CAD) — opcional
               <input value={taxAmount} onChange={e=>setTaxAmount(e.target.value)} placeholder="0.00" inputMode="decimal"/>
             </label>}
-            {isOrdinary && <div className="calculated-tax" role="status">
-              <span>{isIncoming ? "HST calculado: total − valor de venta" : "Subtotal calculado: total pagado − HST opcional"}</span>
+            {(isIncoming||entryKind==="cost"||entryKind==="expense")&&<div className="calculated-tax" role="status">
+              <span>{isIncoming?"HST calculado: total − valor de venta":expenseValues.valid?"Subtotal e HST verificados":"Revisa subtotal, total y HST"}</span>
               <strong>{isIncoming
                 ? Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(netAmount)) && dollarsToCents(amount)>=dollarsToCents(netAmount) && dollarsToCents(netAmount)>0
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(netAmount)):"—"
-                : Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(taxAmount.trim()||"0")) && dollarsToCents(amount)>dollarsToCents(taxAmount.trim()||"0")
-                  ? centsToMoney(dollarsToCents(amount)-dollarsToCents(taxAmount.trim()||"0")):"—"}</strong>
+                : expenseValues.valid?"Subtotal "+centsToMoney(expenseValues.netCents)+" · HST "+centsToMoney(expenseValues.taxCents):"—"}</strong>
             </div>}
             {needsFrom && !paidByEntityId && <label>Cuenta de salida (opcional)
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
