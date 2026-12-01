@@ -6,15 +6,15 @@ import { firebaseServices, organizationId } from "@/lib/firebase";
 import {
   categoriesLabels, movementLabels,
   type Category, type Entity, type MovementKind, type PaymentAccount,
-  type PaymentMethod, type MovementType, type CategoryKind,
+  type PaymentMethod, type MovementType, type CategoryKind, type Supplier,
 } from "@/lib/finance";
 
-type CatalogKey = "categories" | "paymentAccounts" | "paymentMethods" | "movementTypes";
+type CatalogKey = "categories" | "paymentAccounts" | "paymentMethods" | "movementTypes" | "suppliers";
 type Entry = { id: string; name: string; active: boolean; kind?: string; companyId?: string };
 type Props = {
   categories: Category[]; entities: Entity[];
   paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[];
-  movementTypes: MovementType[];
+  movementTypes: MovementType[]; suppliers: Supplier[];
   uid: string; canWrite: boolean;
 };
 const labels: Record<CatalogKey,string> = {
@@ -22,10 +22,11 @@ const labels: Record<CatalogKey,string> = {
   paymentAccounts: "Cuentas / fuentes (RBC, TD, caja)",
   paymentMethods: "Formas de pago (efectivo, cheque, E-Transfer)",
   movementTypes: "Clasificaciones de operación (Assets, Liabilities, retiros)",
+  suppliers: "Proveedores frecuentes",
 };
 const clean = (s: string) => s.normalize("NFKC").trim().toLocaleLowerCase("es");
 
-export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMethods,movementTypes,uid,canWrite}:Props){
+export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMethods,movementTypes,suppliers,uid,canWrite}:Props){
   const [catalog,setCatalog] = useState<CatalogKey>("categories");
   const [name,setName] = useState("");
   const [kind,setKind] = useState<MovementKind>("income");
@@ -38,13 +39,13 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
   const rows: Entry[] = useMemo(()=>{
     const source = catalog === "categories" ? categories :
       catalog === "paymentAccounts" ? paymentAccounts :
-      catalog === "paymentMethods" ? paymentMethods : movementTypes;
+      catalog === "paymentMethods" ? paymentMethods : catalog === "suppliers" ? suppliers : movementTypes;
     return source.map(item=>({
       id:item.id,name:item.name,active:item.active,
       kind:"kind" in item ? (item.kind as string) : undefined,
       companyId:"companyId" in item ? (item.companyId as string) : undefined,
     })).sort((a,b)=>a.name.localeCompare(b.name));
-  },[catalog,categories,paymentAccounts,paymentMethods,movementTypes]);
+  },[catalog,categories,paymentAccounts,paymentMethods,movementTypes,suppliers]);
 
   function switchCatalog(value:CatalogKey){setCatalog(value);setName("");setEditing(null);setNotice("");setCompanyId("");setKind("income");setCategoryKind("income");}
   function edit(row:Entry){
@@ -144,7 +145,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
           {companies.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
         </select></label>}
       <label>{editing?"Modificar nombre":"Nuevo nombre"}
-        <input value={name} maxLength={100} placeholder={catalog==="paymentAccounts"?"RBC, TD, Caja...":catalog==="paymentMethods"?"Cash, Cheque, E-Transfer...":catalog==="movementTypes"?"Government Liabilities, Asset...":"Concepto"} onChange={e=>setName(e.target.value)} disabled={!canWrite||busy}/>
+        <input value={name} maxLength={100} placeholder={catalog==="paymentAccounts"?"RBC, TD, Caja...":catalog==="paymentMethods"?"Cash, Cheque, E-Transfer...":catalog==="movementTypes"?"Government Liabilities, Asset...":catalog==="suppliers"?"Nombre del proveedor":"Concepto"} onChange={e=>setName(e.target.value)} disabled={!canWrite||busy}/>
       </label>
       {(catalog==="categories"||catalog==="movementTypes")&&<label>{catalog==="categories"?"Clasificación financiera":"Naturaleza técnica de la operación"}
         <select disabled={Boolean(editing)||busy} value={catalog==="categories"?categoryKind:kind} onChange={e=>catalog==="categories"?setCategoryKind(e.target.value as CategoryKind):setKind(e.target.value as MovementKind)}>
@@ -156,7 +157,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
       </label>}
     </div>
     {canWrite&&<div className="form-actions">
-      {catalog!=="categories"&&<button type="button" className="button-secondary" disabled={busy} onClick={addSuggested}>Agregar opciones solicitadas / frecuentes</button>}
+      {catalog!=="categories"&&catalog!=="suppliers"&&<button type="button" className="button-secondary" disabled={busy} onClick={addSuggested}>Agregar opciones solicitadas / frecuentes</button>}
       {editing&&<button type="button" className="button-secondary" onClick={reset}>Cancelar edición</button>}
       <button type="button" className="button-primary" disabled={busy||!name.trim()} onClick={save}>{editing?"Guardar nombre":"Crear registro"}</button>
     </div>}
