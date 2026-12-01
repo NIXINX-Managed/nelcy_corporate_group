@@ -19,6 +19,7 @@ function transpile(path,aliases={}){
 }
 const fin=transpile("src/lib/finance.ts");
 const special=transpile("src/lib/special-excel.ts",{"@/lib/finance":fin});
+const bulk=transpile("src/lib/bulk-excel.ts",{"@/lib/finance":fin,"@/lib/special-excel":special});
 const entities=[
   {id:"cat",name:"Cataleya",type:"company",active:true},
   {id:"properties",name:"Properties",type:"company",active:true},
@@ -104,4 +105,24 @@ test("one reimbursement cannot be partial or exceed original amount",async()=>{
   sheet.addRow(["2026-11-20","cost-1",100,"","","","","Partial"]);
   const out=await parse(wb,"reimbursement");
   assert.ok(out.rows[0].errors.some(e=>e.includes("total exacto")));
+});
+
+test("public Excel importer routes all four special template versions instead of rejecting them",async()=>{
+  const cases=[
+    {kind:"liability_payment",scope:"cat",headers:["Fecha (AAAA-MM-DD)","Concepto de impuesto/obligación","Beneficiario (CRA u otro)","Total pagado (CAD)","Cuenta de salida (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"],
+      line:["2026-11-20","Government HST","CRA",100,"RBC [rbc]","","","Tax"]},
+    {kind:"loan_repayment",scope:"",headers:["Fecha (AAAA-MM-DD)","Préstamo original","Abono pagado (CAD)","Cuenta de salida (opcional)","Cuenta de recepción (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"],
+      line:["2026-11-20","loan-1",200,"","RBC [rbc]","","","Loan"]},
+    {kind:"personal_expense",scope:"nelcy",headers:["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)","Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"],
+      line:["2026-11-20","Utilities",75,"TD Nelcy [personal-td]","","Hydro","Personal",""]},
+    {kind:"reimbursement",scope:"",headers:["Fecha (AAAA-MM-DD)","Gasto original adelantado por persona","Total reembolsado (CAD)","Cuenta empresarial de salida (opcional)","Cuenta personal receptora (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"],
+      line:["2026-11-20","cost-1",220,"RBC [rbc]","TD Nelcy [personal-td]","","","Return"]},
+  ];
+  for(const {kind,scope,headers,line} of cases){
+    const {wb,sheet}=workbook(kind,scope);sheet.addRow(headers);sheet.addRow(line);
+    const raw=new Uint8Array(await wb.xlsx.writeBuffer());
+    const file={name:"special.xlsx",size:raw.byteLength,arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)};
+    const parsed=await bulk.parseBulkFile(file,entities,categories,[],[original,loan],"nelcy-group",accounts,methods,[],[]);
+    assert.equal(parsed.kind,kind);assert.deepEqual(parsed.rows[0].errors,[],kind);
+  }
 });
