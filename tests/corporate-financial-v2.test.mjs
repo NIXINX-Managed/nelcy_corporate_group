@@ -172,3 +172,25 @@ test("Control lease remains mandatory in production and preview security rules",
     assert.ok(txt.includes("hasActiveControlLease(orgId)"));
   }
 });
+
+test("new v7 supplier link still flags old v5 costs as probable duplicates",async()=>{
+  const {wb,sheet}=workbook("NELCY-LAYOUT-7","cost",true);
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto","Costo antes de impuestos (CAD)","Total pagado (CAD)",
+    "Proveedor (opcional)","Observaciones","HST incluido (CAD) (opcional)",
+    "Cuenta de salida (opcional)","Forma de pago (opcional)","Clasificación (opcional)","Pagado por persona (opcional)"]);
+  sheet.addRow(["2026-07-03","Payroll",100,113,"Hydro One [hydro]","Service",13,"","","",""]);
+  const historical={
+    id:"imp_old-v5",date:"2026-07-03",kind:"cost",fromEntityId:"cat",toEntityId:null,
+    categoryId:"payroll",loanId:null,counterparty:"Hydro One",description:"Service",
+    amountCents:11300,taxCents:1300,createdBy:"old-user",
+  };
+  const raw=new Uint8Array(await wb.xlsx.writeBuffer());
+  const file={name:"new-v7.xlsx",size:raw.byteLength,
+    arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)};
+  const result=await bulk.parseBulkFile(file,entities,categories,[],[historical],"nelcy-group",
+    accounts,methods,types,suppliers);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.equal(result.rows[0].data.supplierId,"hydro");
+  assert.ok(result.rows[0].warnings.some(w=>w.includes("Coincide con un movimiento existente")),
+    "existing financial record must require explicit duplicate confirmation, even with a new supplier ID");
+});
