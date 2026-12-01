@@ -37,7 +37,7 @@ export function FinancialCatalogImport({entities,accounts,methods,types,supplier
   const [rows,setRows]=useState<Row[]>([]);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
-  const companies=entities.filter(e=>e.type==="company"&&e.active);
+  const companies=entities.filter(e=>e.active);
   const ready=rows.filter(r=>r.errors.length===0);
   function clear(){setRows([]);setFile(null);setMessage("");}
   async function download(){
@@ -57,7 +57,7 @@ export function FinancialCatalogImport({entities,accounts,methods,types,supplier
       sheet.autoFilter={from:"A1",to:catalog==="paymentMethods"||catalog==="suppliers"?"A1":"B1"};
       if(catalog==="paymentAccounts"){
         const list=wb.addWorksheet("Empresas");
-        list.columns=[{header:"Empresas activas",width:70}];
+        list.columns=[{header:"Entidades activas (incluye personas)",width:70}];
         companies.forEach(e=>list.addRow([token(e.id,e.name)]));
         if(companies.length){
           wb.definedNames.add("Empresas!$A$2:$A$"+(companies.length+1),"ListaEmpresas");
@@ -106,7 +106,7 @@ export function FinancialCatalogImport({entities,accounts,methods,types,supplier
         const name=catalog==="paymentAccounts"?b:a;
         const kind=catalog==="movementTypes"?Object.entries(movementLabels).find(([id,label])=>b===id||b===label+" ["+id+"]"||b===label)?.[0] as MovementKind|undefined:undefined;
         if(!name||name.length>100)errors.push("Nombre requerido, máximo 100 caracteres.");
-        if(catalog==="paymentAccounts"&&!company)errors.push("Empresa inválida o ambigua.");
+        if(catalog==="paymentAccounts"&&!company)errors.push("Entidad propietaria inválida o ambigua.");
         if(catalog==="movementTypes"&&!kind)errors.push("Naturaleza técnica no válida.");
         const key=catalog==="paymentAccounts"?[company?.id??"",norm(name)].join("|"):
           catalog==="movementTypes"?[kind??"",norm(name)].join("|"):norm(name);
