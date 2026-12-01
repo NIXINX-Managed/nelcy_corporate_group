@@ -25,7 +25,7 @@ const entities=[
   {id:"properties",name:"Properties",type:"company",active:true},
   {id:"nelcy",name:"Nelcy",type:"personal",active:true},
 ];
-const categories=[{id:"utilities",name:"Utilities",kind:"personal_expense",active:true}];
+const categories=[{id:"utilities",name:"Utilities",kind:"personal_expense",active:true},{id:"insurance",name:"Insurance",kind:"personal_expense",active:true}];
 const accounts=[
   {id:"rbc",name:"RBC",companyId:"cat",active:true},
   {id:"cash",name:"Caja",companyId:"cat",active:true},
@@ -125,4 +125,15 @@ test("public Excel importer routes all four special template versions instead of
     const parsed=await bulk.parseBulkFile(file,entities,categories,[],[original,loan],"nelcy-group",accounts,methods,[],[]);
     assert.equal(parsed.kind,kind);assert.deepEqual(parsed.rows[0].errors,[],kind);
   }
+});
+
+test("distinct personal expense concepts never collide in deterministic import IDs",async()=>{
+  const {wb,sheet}=workbook("personal_expense","nelcy");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
+    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-20","Utilities",80,"TD Nelcy [personal-td]","","Recurring","November",""]);
+  sheet.addRow(["2026-11-20","Insurance",80,"TD Nelcy [personal-td]","","Recurring","November",""]);
+  const parsed=await parse(wb,"personal_expense");
+  assert.deepEqual(parsed.rows.map(r=>r.errors),[[],[]]);
+  assert.notEqual(parsed.rows[0].docId,parsed.rows[1].docId);
 });
