@@ -1,6 +1,6 @@
 import type { Category, Customer, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod, MovementType, Supplier } from "@/lib/finance";
 import { dollarsToCents, movementLabels } from "@/lib/finance";
-import { downloadSpecialLayout, isSpecialKind, isSpecialVersion, parseSpecialWorkbook } from "@/lib/special-excel";
+import { downloadSpecialLayout, isSpecialKind, isSpecialVersion, parseSpecialWorkbook, type SpecialKind } from "@/lib/special-excel";
 
 export const BULK_VERSION = "NELCY-LAYOUT-5";
 export const INCOME_LAYOUT_VERSION = "NELCY-LAYOUT-6";
@@ -164,7 +164,7 @@ function filenameDownload(data: BlobPart, filename: string) {
 export async function downloadLayout(kind: MovementKind, entities: Entity[], categories: Category[], customers: Customer[], movements: Movement[], scopedEntityId = "",
   accounts: PaymentAccount[] = [], methods: PaymentMethod[] = [], types: MovementType[] = [], suppliers: Supplier[] = []) {
   if (isSpecialKind(kind)) {
-    return downloadSpecialLayout(kind,entities,categories,accounts,methods,movements,scopedEntityId);
+    return downloadSpecialLayout(kind as SpecialKind,entities,categories,accounts,methods,movements,scopedEntityId);
   }
   if (ordinaryKinds.includes(kind)) {
     return downloadScopedLayout(kind, scopedEntityId, entities, categories, customers, accounts, methods, types, suppliers);
@@ -369,7 +369,7 @@ export async function parseBulkFile(file: File, entities: Entity[], categories: 
   const kind = trimValue(info.getCell("B2").value) as MovementKind;
   if(isSpecialVersion(layoutVersion)) {
     if(!isSpecialKind(kind)) throw new Error("Tipo financiero de plantilla especial inválido.");
-    return parseSpecialWorkbook(wb,kind,entities,categories,accounts,methods,existing,orgId);
+    return parseSpecialWorkbook(wb,kind as SpecialKind,entities,categories,accounts,methods,existing,orgId);
   }
   if (!ALL_KINDS.includes(kind)) throw new Error("El tipo de movimiento del layout no es válido.");
   const scoped = layoutVersion === INCOME_LAYOUT_VERSION || layoutVersion === COST_EXPENSE_LAYOUT_VERSION || layoutVersion === BULK_VERSION || layoutVersion === PREVIOUS_SCOPED_VERSION;
