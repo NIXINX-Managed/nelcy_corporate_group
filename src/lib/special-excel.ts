@@ -220,7 +220,29 @@ export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:Sp
       : [organizationId,"especial-sin-folio",kind,from?.id??"",to?.id??"",d,
         String(amountCents),norm(counterparty),norm(description),loanId??"",
         categoryId??"",fromAccountId,toAccountId,paymentMethodId]);
+    // La identidad de los Excel antiguos sin folio usa un hash distinto.
+    // Además del ID, comparar los datos económicos para impedir doble registro
+    // del mismo pago histórico y advertir coincidencias financieras aproximadas.
+    const samePayment=(m:Movement)=>!m.voided && m.kind===kind &&
+      m.date===d && m.fromEntityId===(from?.id??null) &&
+      m.toEntityId===(to?.id??null) && m.amountCents===amountCents &&
+      m.taxCents===0 && (m.loanId??null)===loanId;
+    const sameDetails=(m:Movement)=>samePayment(m) &&
+      (m.categoryId??null)===categoryId &&
+      norm(m.counterparty)===norm(counterparty) &&
+      norm(m.description)===norm(description) &&
+      (m.fromAccountId??"")===fromAccountId &&
+      (m.toAccountId??"")===toAccountId &&
+      (m.paymentMethodId??"")===paymentMethodId;
     if(existingIds.has(docId))errs.push("Movimiento ya importado.");
+    if(kind!=="reimbursement" && !folio && movements.some(m=>m.id!==docId && sameDetails(m)))
+      errs.push("Movimiento financiero idéntico ya registrado (también se revisaron los Excel históricos).");
+    else if(kind!=="reimbursement" && !!folio &&
+      movements.some(m=>m.id!==docId && samePayment(m) && norm(m.userFolio??"")===norm(folio)))
+      errs.push("El folio de esta operación ya existe en movimientos históricos.");
+    else if(kind!=="reimbursement" && !folio &&
+      movements.some(m=>m.id!==docId && samePayment(m) && !sameDetails(m)))
+      warnings.push("Posible duplicado histórico: coinciden empresa, fecha, operación e importe. Confirma que realmente sea otro pago.");
     if(seen.has(docId))errs.push("Movimiento duplicado en el archivo.");
     seen.add(docId);
     if(!errs.length){
