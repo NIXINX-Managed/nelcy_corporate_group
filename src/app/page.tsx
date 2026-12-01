@@ -567,7 +567,7 @@ export default function Home() {
               const selected = e.target.value.startsWith("type:") ? movementTypes.find(t=>"type:"+t.id===e.target.value && t.active) : null;
               const nextKind = selected ? selected.kind : e.target.value as MovementKind;
               setEntryKind(nextKind); setCategoryId(""); setLoanId(""); setCustomerId(""); setSupplierId("");
-              setMovementTypeId(selected?.id??""); setFromAccountId(""); setToAccountId("");
+              setMovementTypeId(selected?.id??""); setFromAccountId(""); setToAccountId(""); setPaidByEntityId(""); setReimbursedMovementId("");
               if(nextKind==="account_transfer")setToEntityId(fromEntityId);
             }}>
               <optgroup label="Naturalezas financieras">{Object.entries(movementLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</optgroup>
@@ -576,12 +576,19 @@ export default function Home() {
               </optgroup>}
             </select></label>
             <label>Fecha<input type="date" required value={entryDate} onChange={(e) => setEntryDate(e.target.value)} /></label>
-            {needsFrom && <label>Entidad de origen<select required value={fromEntityId} onChange={(e) => {setFromEntityId(e.target.value);setFromAccountId("");if(entryKind==="account_transfer"){setToEntityId(e.target.value);setToAccountId("");}}}><option value="">Seleccionar origen</option>
+            {needsFrom && entryKind!=="reimbursement" && <label>Entidad de origen<select required value={fromEntityId} onChange={(e) => {setFromEntityId(e.target.value);setFromAccountId("");if(entryKind==="account_transfer"){setToEntityId(e.target.value);setToAccountId("");}}}><option value="">Seleccionar origen</option>
               {sortedEntities.filter((e) => e.active).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
-            {needsTo && <label>{entryKind==="account_transfer"?"Empresa (misma para origen y destino)":"Entidad de destino"}<select required disabled={entryKind==="account_transfer"} value={toEntityId} onChange={(e) => { setToEntityId(e.target.value); setCustomerId(""); setToAccountId(""); }}><option value="">Seleccionar destino</option>
+            {needsTo && entryKind!=="reimbursement" && <label>{entryKind==="account_transfer"?"Empresa (misma para origen y destino)":"Entidad de destino"}<select required disabled={entryKind==="account_transfer"} value={toEntityId} onChange={(e) => { setToEntityId(e.target.value); setCustomerId(""); setToAccountId(""); }}><option value="">Seleccionar destino</option>
               {sortedEntities.filter((e) => e.active).map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select></label>}
-            {isOrdinary && <label>Concepto<select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Seleccionar concepto</option>
+            {isOrdinary && <label>{entryKind==="personal_expense"?"Concepto personal":"Concepto"}<select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Seleccionar concepto</option>
               {availableCategories.map((c) => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>}
+            {entryKind === "reimbursement" && <label>Gasto empresarial adelantado por una persona
+              <select required value={reimbursedMovementId} onChange={e=>{setReimbursedMovementId(e.target.value);setFromAccountId("");setToAccountId("");}}>
+                <option value="">Seleccionar gasto pendiente de reembolso</option>
+                {advancedExpenses.map(m=><option key={m.id} value={m.id}>{m.date}: {nameOf(m.fromEntityId)} · {m.counterparty} · {centsToMoney(m.amountCents)} · Pagó: {nameOf(m.paidByEntityId??null)}</option>)}
+              </select>
+              {chosenAdvance&&<span className="field-hint">Paga {nameOf(chosenAdvance.fromEntityId)} a {nameOf(chosenAdvance.paidByEntityId??null)}. Reembolso único del total: {centsToMoney(chosenAdvance.amountCents)}.</span>}
+            </label>}
             {entryKind === "loan_repayment" && <label>Préstamo original<select required value={loanId} onChange={(e) => { const id = e.target.value; setLoanId(id);
               const original = loans.find((l) => l.id === id);
               if (original) { setFromEntityId(original.toEntityId ?? ""); setToEntityId(original.fromEntityId ?? ""); }
@@ -600,12 +607,19 @@ export default function Home() {
                 {suppliers.filter(p=>p.active).sort((a,b)=>a.name.localeCompare(b.name)).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </label>}
+            {(entryKind==="cost"||entryKind==="expense") && <label>¿Quién adelantó el dinero?
+              <select value={paidByEntityId} onChange={e=>{setPaidByEntityId(e.target.value);setFromAccountId("");}}>
+                <option value="">Pago realizado con fondos de la empresa</option>
+                {sortedEntities.filter(e=>e.active&&e.type==="personal").map(e=><option key={e.id} value={e.id}>{e.name} — pago personal por cuenta de la empresa</option>)}
+              </select>
+              {paidByEntityId&&<span className="field-hint">El gasto afecta la empresa, pero su cuenta bancaria no se reduce hasta el reembolso.</span>}
+            </label>}
             {isIncoming && <label>Valor de venta antes de impuestos (CAD)
               <input required value={netAmount} onChange={(e) => setNetAmount(e.target.value)} placeholder="1000.00" inputMode="decimal" />
             </label>}
-            <label>{entryKind === "income" ? "Total cobrado (CAD)" : entryKind === "cost" || entryKind === "expense" ? "Total pagado (CAD)" : "Importe total (CAD)"}
+            {entryKind!=="reimbursement"&&<label>{entryKind === "income" ? "Total cobrado (CAD)" : entryKind === "cost" || entryKind === "expense" || entryKind==="personal_expense" ? "Total pagado (CAD)" : "Importe total (CAD)"}
               <input required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1130.00" inputMode="decimal" />
-            </label>
+            </label>}
             {(entryKind==="cost"||entryKind==="expense") && <label>HST incluido en el total (CAD) — opcional
               <input value={taxAmount} onChange={e=>setTaxAmount(e.target.value)} placeholder="0.00" inputMode="decimal"/>
             </label>}
@@ -617,13 +631,13 @@ export default function Home() {
                 : Number.isSafeInteger(dollarsToCents(amount)) && Number.isSafeInteger(dollarsToCents(taxAmount.trim()||"0")) && dollarsToCents(amount)>dollarsToCents(taxAmount.trim()||"0")
                   ? centsToMoney(dollarsToCents(amount)-dollarsToCents(taxAmount.trim()||"0")):"—"}</strong>
             </div>}
-            {needsFrom && <label>Cuenta de salida (opcional)
+            {needsFrom && !paidByEntityId && <label>Cuenta de salida (opcional)
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
-              {paymentAccounts.filter(a=>a.active && a.companyId===fromEntityId).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+              {paymentAccounts.filter(a=>a.active && a.companyId===(entryKind==="reimbursement"?chosenAdvance?.fromEntityId:fromEntityId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
             </label>}
             {needsTo && <label>Cuenta de recepción (opcional)
               <select value={toAccountId} onChange={e=>setToAccountId(e.target.value)}><option value="">No especificada</option>
-              {paymentAccounts.filter(a=>a.active && a.companyId===toEntityId).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+              {paymentAccounts.filter(a=>a.active && a.companyId===(entryKind==="reimbursement"?chosenAdvance?.paidByEntityId:toEntityId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
             </label>}
             <label>Forma de pago (opcional)
               <select value={paymentMethodId} onChange={e=>setPaymentMethodId(e.target.value)}><option value="">No especificada</option>
