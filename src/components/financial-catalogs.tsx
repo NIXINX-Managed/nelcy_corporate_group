@@ -89,7 +89,8 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
   }
   async function addSuggested(){
     if(!canWrite||busy||!uid)return;
-    const candidates = catalog==="paymentAccounts" ? ["RBC","TD","CASH","TD-CSH"].map(name=>({name,companyId})) :
+    const candidates = catalog==="categories" ? ["Utilities","Mortgage","Insurance","Personal Expenses","Other Personal Expenses"].map(name=>({name,kind:"personal_expense"})) :
+      catalog==="paymentAccounts" ? ["RBC","TD","CASH","TD-CSH"].map(name=>({name,companyId})) :
       catalog==="paymentMethods" ? ["Cash","Cheque","E-Transfer","Transferencia bancaria"].map(name=>({name})) :
       [
         {name:"Retiros",kind:"account_transfer"},
@@ -99,7 +100,8 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
         {name:"Asset - Préstamo entre entidades",kind:"loan"},
         {name:"Liabilities - Abono a préstamos",kind:"loan_repayment"},
       ];
-    if(catalog==="paymentAccounts" && !companies.some(x=>x.id===companyId)){setNotice("Selecciona primero una empresa.");return;}
+    if(catalog==="categories"&&categoryKind!=="personal_expense"){setNotice("Selecciona Gastos personales como clasificación.");return;}
+    if(catalog==="paymentAccounts" && !companies.some(x=>x.id===companyId)){setNotice("Selecciona primero la entidad propietaria de la cuenta.");return;}
     setBusy(true);setNotice("");
     let created=0,skipped=0;
     try{
@@ -157,7 +159,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
       </label>}
     </div>
     {canWrite&&<div className="form-actions">
-      {catalog!=="categories"&&catalog!=="suppliers"&&<button type="button" className="button-secondary" disabled={busy} onClick={addSuggested}>Agregar opciones solicitadas / frecuentes</button>}
+      {(catalog!=="suppliers"&&(catalog!=="categories"||categoryKind==="personal_expense"))&&<button type="button" className="button-secondary" disabled={busy} onClick={addSuggested}>Agregar opciones solicitadas / frecuentes</button>}
       {editing&&<button type="button" className="button-secondary" onClick={reset}>Cancelar edición</button>}
       <button type="button" className="button-primary" disabled={busy||!name.trim()} onClick={save}>{editing?"Guardar nombre":"Crear registro"}</button>
     </div>}
