@@ -138,9 +138,11 @@ export function expenseAmounts(totalRaw: string, netRaw: string, taxRaw: string)
 export function cataleyaTdAccounts(entities: Entity[], accounts: PaymentAccount[]): PaymentAccount[] {
   const owners = new Set(entities.filter(e =>
     e.active && e.type === "company" &&
-    /^(cataleya|cataleia)$/i.test(e.name.trim())).map(e=>e.id));
+    (e.name === "Cataleya" || e.name === "Cataleia")).map(e=>e.id));
+  // Solo presentar fuentes cuya identidad coincide exactamente con los contratos
+  // de autorización Firestore. Evita ofrecer cuentas que el backend rechazará.
   return accounts.filter(a=>a.active && owners.has(a.companyId) &&
-    a.name.trim().toUpperCase() === "TD");
+    a.name === "TD");
 }
 
 export function selectedCashDelta(m: Movement, selectedIds: Set<string>): number {
