@@ -56,7 +56,7 @@ function downloadBlob(bytes:Uint8Array,filename:string){
   const link=document.createElement("a");link.href=url;link.download=filename;
   document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 }
-export function isSpecialKind(v:MovementKind):v is SpecialKind{return v in SPECIAL_TEMPLATES;}
+export function isSpecialKind(v:MovementKind):boolean{return v in SPECIAL_TEMPLATES;}
 export function isSpecialVersion(v:string):boolean{return Object.values(SPECIAL_TEMPLATES).some(x=>x===v);}
 
 export async function downloadSpecialLayout(kind:SpecialKind,entities:Entity[],categories:Category[],
