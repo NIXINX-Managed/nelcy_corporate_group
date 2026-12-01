@@ -291,8 +291,8 @@ export default function Home() {
       }
       setBusy(true);setNotice("");
       try{
-        const db=firebaseServices().db,base=["organizations",organizationId,"movements"];
-        const origin=doc(db,...base,original.id),reimb=doc(db,...base,"reimb_"+original.id);
+        const db=firebaseServices().db;
+        const origin=doc(db,"organizations",organizationId,"movements",original.id),reimb=doc(db,"organizations",organizationId,"movements","reimb_"+original.id);
         await runTransaction(db,async tx=>{
           const originalSnap=await tx.get(origin),reimbSnap=await tx.get(reimb);
           if(reimbSnap.exists())throw new Error("El gasto ya fue reembolsado.");
