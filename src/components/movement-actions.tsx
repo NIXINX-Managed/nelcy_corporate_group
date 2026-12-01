@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { collection, doc, getDocs, runTransaction, serverTimestamp, type DocumentData } from "firebase/firestore";
 import { firebaseServices, organizationId } from "@/lib/firebase";
-import { centsToMoney, dollarsToCents, expenseAmounts, movementLabels, type Category, type Customer, type Entity, type Movement, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier } from "@/lib/finance";
+import { cataleyaTdAccounts, centsToMoney, dollarsToCents, expenseAmounts, movementLabels, type Category, type Customer, type Entity, type Movement, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier } from "@/lib/finance";
 
 type Props = { movement: Movement; entities: Entity[]; categories: Category[]; customers: Customer[]; paymentAccounts: PaymentAccount[]; paymentMethods: PaymentMethod[]; movementTypes: MovementType[]; suppliers: Supplier[]; uid: string; canWrite: boolean };
 type AuditRow = { action: string; reason: string; createdBy: string; revision: number; before?: DocumentData; after?: DocumentData };
@@ -22,6 +22,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
   const [customerId, setCustomerId] = useState(movement.customerId ?? "");
   const [supplierId, setSupplierId] = useState(movement.supplierId ?? "");
   const [paidByEntityId, setPaidByEntityId] = useState(movement.paidByEntityId ?? "");
+  const tdCataleya=cataleyaTdAccounts(entities,paymentAccounts);
   const [amount, setAmount] = useState((movement.amountCents / 100).toFixed(2));
   const [net, setNet] = useState(((movement.amountCents - movement.taxCents) / 100).toFixed(2));
   const [taxAmount, setTaxAmount] = useState(movement.taxCents ? (movement.taxCents/100).toFixed(2) : "");
@@ -96,7 +97,12 @@ export function MovementActions({ movement, entities, categories, customers, pay
       if (kind === "personal_draw" && !(entities.find((e)=>e.id === fromId && e.type === "company") && entities.find((e)=>e.id === toId && e.type === "personal"))) { setNotice("El retiro debe salir de una empresa hacia el ámbito personal."); return; }
       if (kind === "income" && customerId && !companyCustomers.some((c)=>c.id === customerId)) { setNotice("El cliente debe estar activo y pertenecer a la empresa destino."); return; }
       if (supplierId && (!(kind === "expense" || kind === "cost") || !suppliers.some(p=>p.id===supplierId && (p.active || p.id===movement.supplierId)))) { setNotice("Proveedor inválido para este movimiento."); return; }
-      if ((fromAccountId && !paymentAccounts.some(a=>a.id===fromAccountId && a.companyId===fromId)) ||
+      const personalSource = kind==="personal_expense" && fromAccountId ?
+        tdCataleya.find(a=>a.id===fromAccountId) : undefined;
+      const retainedLegacy = kind==="personal_expense" && fromAccountId===movement.fromAccountId &&
+        !movement.fundingEntityId && paymentAccounts.some(a=>a.id===fromAccountId && a.companyId===fromId);
+      if ((fromAccountId && (kind==="personal_expense" ? !personalSource&&!retainedLegacy
+        : !paymentAccounts.some(a=>a.id===fromAccountId && a.companyId===fromId))) ||
         (toAccountId && !paymentAccounts.some(a=>a.id===toAccountId && a.companyId===toId)) ||
         (paymentMethodId && !paymentMethods.some(m=>m.id===paymentMethodId)) ||
         (movementTypeId && !movementTypes.some(t=>t.id===movementTypeId && t.kind===kind))) {
@@ -128,6 +134,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
           ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
           ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
           ...((kind==="cost"||kind==="expense")&&paidByEntityId?{paidByEntityId}:{}),
+          ...(personalSource?{fundingEntityId:personalSource.companyId}:{}),
           ...(fromAccountId ? { fromAccountId } : {}),
           ...(toAccountId ? { toAccountId } : {}),
           ...(paymentMethodId ? { paymentMethodId } : {}),
@@ -139,6 +146,7 @@ export function MovementActions({ movement, entities, categories, customers, pay
           if (!selectedCustomer && before.customerId) delete after.customerId;
           if (!selectedSupplier && before.supplierId) delete after.supplierId;
           if (!paidByEntityId && before.paidByEntityId) delete after.paidByEntityId;
+          if (!personalSource && before.fundingEntityId) delete after.fundingEntityId;
           if (!fromAccountId) delete after.fromAccountId;
           if (!toAccountId) delete after.toAccountId;
           if (!paymentMethodId) delete after.paymentMethodId;
@@ -205,7 +213,12 @@ export function MovementActions({ movement, entities, categories, customers, pay
                 : computed.valid?"Subtotal "+centsToMoney(computed.netCents)+" · HST "+centsToMoney(computed.taxCents):"—"}</strong></div>}
             {!income && !paidByEntityId && <label>Cuenta de salida
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
-              {paymentAccounts.filter(a=>a.companyId===fromId&&(a.active||a.id===fromAccountId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+              {(kind==="personal_expense"
+                ? [...tdCataleya,
+                  ...paymentAccounts.filter(a=>a.id===movement.fromAccountId && !movement.fundingEntityId &&
+                    a.companyId===fromId && !tdCataleya.some(td=>td.id===a.id))]
+                : paymentAccounts.filter(a=>a.companyId===fromId&&(a.active||a.id===fromAccountId)))
+                .map(a=><option key={a.id} value={a.id}>{a.name}{kind==="personal_expense"&&tdCataleya.some(td=>td.id===a.id)?" — Cataleya":""}</option>)}</select>
             </label>}
             {!outgoing && <label>Cuenta de recepción
               <select value={toAccountId} onChange={e=>setToAccountId(e.target.value)}><option value="">No especificada</option>
@@ -245,7 +258,7 @@ function snapshotFields(d: DocumentData) {
     counterparty: d.counterparty ?? "", description: d.description ?? "",
     amountCents: d.amountCents, taxCents: d.taxCents,
     customerId: d.customerId ?? "", supplierId: d.supplierId ?? "",
-    paidByEntityId: d.paidByEntityId ?? "", reimbursedMovementId: d.reimbursedMovementId ?? "",
+    paidByEntityId: d.paidByEntityId ?? "", fundingEntityId: d.fundingEntityId ?? "", reimbursedMovementId: d.reimbursedMovementId ?? "",
     fromAccountId: d.fromAccountId ?? "", toAccountId: d.toAccountId ?? "",
     paymentMethodId: d.paymentMethodId ?? "", movementTypeId: d.movementTypeId ?? "",
     voided: d.voided ?? false,
