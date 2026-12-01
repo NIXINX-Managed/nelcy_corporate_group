@@ -38,6 +38,19 @@ async function parse(wb){
   return bulk.parseBulkFile(file,entities,categories,[],[], "nelcy-group",accounts,methods,types,suppliers);
 }
 const scopedCost=["Fecha (AAAA-MM-DD)","Concepto","Costo antes de impuestos (CAD)","Total pagado (CAD)","Contraparte / proveedor","Observaciones"];
+test("cost/expense accepts subtotal+total, total+HST or total-only without invented tax",()=>{
+  let a=fin.expenseAmounts("1130","1000","");
+  assert.equal(a.valid,true);assert.equal(a.taxCents,13000);assert.equal(a.netCents,100000);
+  a=fin.expenseAmounts("1130","","130");
+  assert.equal(a.valid,true);assert.equal(a.netCents,100000);
+  a=fin.expenseAmounts("1130","","");
+  assert.equal(a.valid,true);assert.equal(a.netCents,113000);assert.equal(a.taxCents,0);
+  a=fin.expenseAmounts("1130","1000","100");
+  assert.equal(a.valid,false,"inconsistent tax must not be silently rewritten");
+  a=fin.expenseAmounts("1130","invalid","");
+  assert.equal(a.valid,false);
+});
+
 test("existing v5 cost layout and net-before-tax amounts remain compatible",async()=>{
   const {wb,sheet}=workbook("NELCY-LAYOUT-5","cost",true);
   sheet.addRow(scopedCost);
