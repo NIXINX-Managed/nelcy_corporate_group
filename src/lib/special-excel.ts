@@ -214,7 +214,7 @@ export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:Sp
       ...(refId?{reimbursedMovementId:refId}:{}),
     };
     const docId=kind==="reimbursement"&&refId?"reimb_"+refId:await idFor([
-      organizationId,kind,folio?("folio:"+norm(folio)):(d+"|"+from?.id+"|"+to?.id+"|"+amountCents+
+      organizationId,kind,from?.id??"",to?.id??"",folio?("folio:"+norm(folio)):(d+"|"+amountCents+
       "|"+counterparty+"|"+description+"|"+(loanId??"")+"|"+(categoryId??"")+
       "|"+fromAccountId+"|"+toAccountId+"|"+paymentMethodId)]);
     if(existingIds.has(docId))errs.push("Movimiento ya importado.");
