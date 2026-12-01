@@ -48,7 +48,7 @@ const reimbursement = (originalId) => ({
   createdBy: uid, createdAt: serverTimestamp(),
 });
 function auditSnapshot(source, revision = 0, reason = "") {
-  const fields = ["customerId", "paidByEntityId", "reimbursedMovementId", "supplierId",
+  const fields = ["customerId", "paidByEntityId", "fundingEntityId", "reimbursedMovementId", "supplierId",
     "fromAccountId", "toAccountId", "paymentMethodId", "movementTypeId"];
   return {
     date: source.date, kind: source.kind,
