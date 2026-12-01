@@ -243,3 +243,16 @@ test("special tax workbook flags ambiguous historical no-folio payment for expli
   assert.deepEqual(result.rows[0].errors,[]);
   assert.ok(result.rows[0].warnings.some(e=>e.includes("Posible duplicado histórico")));
 });
+
+test("special Excel rejects ambiguous comma decimal while preserving valid thousands separator",async()=>{
+  const {wb,sheet}=workbook("personal_expense","nelcy");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
+    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-20","Utilities","13,80","","","Hydro","ambiguous comma decimal",""]);
+  sheet.addRow(["2026-11-21","Utilities","1,380.20","","","Hydro","valid grouped thousands",""]);
+  const out=await parse(wb,"personal_expense");
+  assert.equal(out.rows[0].data,null,"ambiguous decimal must be rejected");
+  assert.ok(out.rows[0].errors.some(e=>e.includes("Importe inválido")));
+  assert.deepEqual(out.rows[1].errors,[]);
+  assert.equal(out.rows[1].amountCents,138020);
+});
