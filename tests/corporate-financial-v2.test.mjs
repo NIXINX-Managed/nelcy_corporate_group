@@ -15,7 +15,8 @@ function compile(relative,aliases={}){
   return local.exports;
 }
 const fin=compile("src/lib/finance.ts");
-const bulk=compile("src/lib/bulk-excel.ts",{"@/lib/finance":fin});
+const special=compile("src/lib/special-excel.ts",{"@/lib/finance":fin});
+const bulk=compile("src/lib/bulk-excel.ts",{"@/lib/finance":fin,"@/lib/special-excel":special});
 const entities=[{id:"cat",name:"CAT",type:"company",active:true},{id:"personal",name:"Nelcy",type:"personal",active:true}];
 const categories=[{id:"payroll",name:"Payroll",kind:"cost",active:true}];
 const accounts=[{id:"rbc",companyId:"cat",name:"RBC",active:true},{id:"cash",companyId:"cat",name:"Cash",active:true}];
