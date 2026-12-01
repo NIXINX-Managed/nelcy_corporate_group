@@ -56,7 +56,7 @@ async function download(catalogType: CatalogType) {
   a.href = url; a.download = `nelcy_catalogo_${catalogType}.xlsx`;
   document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
-async function parse(file: File, catalogType: CatalogType, entities: Entity[], categories: Category[]): Promise<CatalogEntry[]> {
+export async function parse(file: File, catalogType: CatalogType, entities: Entity[], categories: Category[]): Promise<CatalogEntry[]> {
   if (!file.name.toLowerCase().endsWith(".xlsx") || file.size > 5 * 1024 * 1024) throw new Error("Selecciona un .xlsx de máximo 5 MB.");
   const ExcelJS = await getExcelJS();
   const wb = new ExcelJS.Workbook();
