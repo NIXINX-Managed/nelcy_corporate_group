@@ -215,3 +215,31 @@ test("ledger table prioritizes stored counterparty snapshot over changed supplie
   const src=fs.readFileSync(new URL("../src/app/page.tsx",import.meta.url),"utf8");
   assert.match(src,/m\.counterparty \|\| \(m\.supplierId \? suppliers\.find/);
 });
+
+test("special tax workbook rejects identical historical no-folio records with different IDs",async()=>{
+  const {wb,sheet}=workbook("liability_payment","cat");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de impuesto/obligación","Beneficiario (CRA u otro)",
+    "Total pagado (CAD)","Cuenta de salida (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"]);
+  sheet.addRow(["2026-11-20","GST/HST payable","CRA",300,"","","","November"]);
+  const old={id:"imp_historical-v3-original",date:"2026-11-20",kind:"liability_payment",
+    fromEntityId:"cat",toEntityId:null,categoryId:null,loanId:null,
+    counterparty:"CRA",description:"GST/HST payable — November",amountCents:30000,taxCents:0,
+    createdBy:"operator"};
+  const result=await parse(wb,"liability_payment",[old]);
+  assert.equal(result.rows[0].data,null);
+  assert.ok(result.rows[0].errors.some(e=>e.includes("idéntico ya registrado")));
+  assert.equal(result.totalCents,0);
+});
+test("special tax workbook flags ambiguous historical no-folio payment for explicit confirmation",async()=>{
+  const {wb,sheet}=workbook("liability_payment","cat");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de impuesto/obligación","Beneficiario (CRA u otro)",
+    "Total pagado (CAD)","Cuenta de salida (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"]);
+  sheet.addRow(["2026-11-20","GST/HST payable","CRA",300,"","","","New reference"]);
+  const historical={id:"old-random-1",date:"2026-11-20",kind:"liability_payment",
+    fromEntityId:"cat",toEntityId:null,categoryId:null,loanId:null,
+    counterparty:"CRA",description:"Original tax entry",amountCents:30000,taxCents:0,
+    createdBy:"operator"};
+  const result=await parse(wb,"liability_payment",[historical]);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.ok(result.rows[0].warnings.some(e=>e.includes("Posible duplicado histórico")));
+});
