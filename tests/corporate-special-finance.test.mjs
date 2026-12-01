@@ -262,6 +262,11 @@ test("special Excel rejects ambiguous comma decimal while preserving valid thous
 
 test("personal v2 only accepts TD belonging to Cataleya, not a personal or other account",async()=>{
   assert.deepEqual(fin.cataleyaTdAccounts(entities,accounts).map(a=>a.id),["td-cataleya"]);
+  assert.deepEqual(fin.cataleyaTdAccounts(
+    [...entities,{id:"cat-case",name:"CATАLEYA",type:"company",active:true}],
+    [...accounts,{id:"td-lower",name:"td",companyId:"cat",active:true},
+      {id:"td-case",name:"TD",companyId:"cat-case",active:true}]
+  ).map(a=>a.id),["td-cataleya"],"Frontend must not offer names that Firestore rejects");
   const {wb,sheet}=workbook("personal_expense","nelcy");
   sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
     "Cuenta de salida","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
