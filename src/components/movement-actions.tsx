@@ -82,6 +82,8 @@ export function MovementActions({ movement, entities, categories, customers, pay
       !Number.isSafeInteger(netCents) || netCents <= 0 || netCents > amountCents || (expenseKind&&!computed.valid))) {
       setNotice("Revisa subtotal, total y HST; si los informas todos, deben coincidir."); return;
     }
+    const personalSource = kind==="personal_expense" && fromAccountId ?
+      tdCataleya.find(a=>a.id===fromAccountId) : undefined;
     if (action === "edit") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) { setNotice("Fecha inválida."); return; }
       if ((income && !toId) || (outgoing && !fromId) || (!ordinary && (!fromId || (!outgoing && !toId) || (fromId === toId && kind!=="account_transfer")) )) { setNotice("Selecciona las entidades correctas."); return; }
@@ -97,8 +99,6 @@ export function MovementActions({ movement, entities, categories, customers, pay
       if (kind === "personal_draw" && !(entities.find((e)=>e.id === fromId && e.type === "company") && entities.find((e)=>e.id === toId && e.type === "personal"))) { setNotice("El retiro debe salir de una empresa hacia el ámbito personal."); return; }
       if (kind === "income" && customerId && !companyCustomers.some((c)=>c.id === customerId)) { setNotice("El cliente debe estar activo y pertenecer a la empresa destino."); return; }
       if (supplierId && (!(kind === "expense" || kind === "cost") || !suppliers.some(p=>p.id===supplierId && (p.active || p.id===movement.supplierId)))) { setNotice("Proveedor inválido para este movimiento."); return; }
-      const personalSource = kind==="personal_expense" && fromAccountId ?
-        tdCataleya.find(a=>a.id===fromAccountId) : undefined;
       const retainedLegacy = kind==="personal_expense" && fromAccountId===movement.fromAccountId &&
         !movement.fundingEntityId && paymentAccounts.some(a=>a.id===fromAccountId && a.companyId===fromId);
       if ((fromAccountId && (kind==="personal_expense" ? !personalSource&&!retainedLegacy
