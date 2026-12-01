@@ -13,7 +13,7 @@ import {
 import {
   type Category, type Customer, type Entity, type EntityType,
   type Movement, type MovementKind, type UserRole, type PaymentAccount, type PaymentMethod, type MovementType, type Supplier,
-  categoriesLabels, centsToMoney, dollarsToCents, expenseAmounts, movementLabels,
+  cataleyaTdAccounts, categoriesLabels, centsToMoney, dollarsToCents, expenseAmounts, movementLabels,
   profitability, selectedCashDelta,
 } from "@/lib/finance";
 import { firebaseServices, isFirebaseConfigured, organizationId } from "@/lib/firebase";
@@ -176,6 +176,7 @@ export default function Home() {
 
   const canWrite = role === "admin" || role === "editor";
   const sortedEntities = useMemo(() => [...entities].sort((a, b) => a.name.localeCompare(b.name)), [entities]);
+  const cataleyaTd = useMemo(()=>cataleyaTdAccounts(entities,paymentAccounts),[entities,paymentAccounts]);
   const selectedIds = useMemo(() => new Set(
     selectedEntity === "all" ? entities.map((e) => e.id) :
       selectedEntity === "companies" ? entities.filter((e) => e.type === "company").map((e) => e.id) :
@@ -185,7 +186,8 @@ export default function Home() {
     .filter((m) => !m.voided && m.date.startsWith(`${year}-`) && (
       (m.fromEntityId !== null && selectedIds.has(m.fromEntityId)) ||
       (m.toEntityId !== null && selectedIds.has(m.toEntityId)) ||
-      (Boolean(m.paidByEntityId) && selectedIds.has(m.paidByEntityId!))
+      (Boolean(m.paidByEntityId) && selectedIds.has(m.paidByEntityId!)) ||
+      (Boolean(m.fundingEntityId) && selectedIds.has(m.fundingEntityId!))
     ))
     .sort((a, b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
   const finance = useMemo(() => profitability(filteredMovements, selectedIds), [filteredMovements, selectedIds]);
@@ -243,7 +245,8 @@ export default function Home() {
     m.date.startsWith(`${year}-`) &&
     ((m.fromEntityId && selectedIds.has(m.fromEntityId)) ||
       (m.toEntityId && selectedIds.has(m.toEntityId)) ||
-      (m.paidByEntityId && selectedIds.has(m.paidByEntityId)))
+      (m.paidByEntityId && selectedIds.has(m.paidByEntityId)) ||
+      (m.fundingEntityId && selectedIds.has(m.fundingEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
   const perspectiveLabel = selectedEntity === "companies" ? "Todas las empresas" :
     selectedEntity === "all" ? "Consolidado general · Empresas + personal" :
@@ -372,7 +375,11 @@ export default function Home() {
     if (supplierId && (entryKind !== "cost" && entryKind !== "expense" || !selectedSupplier)) {
       setNotice("El proveedor seleccionado no está disponible para esta operación."); return;
     }
-    if ((fromAccountId && !paymentAccounts.some(a=>a.id===fromAccountId && a.active && a.companyId===actualFrom)) ||
+    const tdFunding = entryKind==="personal_expense" && fromAccountId
+      ? cataleyaTd.find(a=>a.id===fromAccountId) : undefined;
+    if ((fromAccountId && (entryKind==="personal_expense"
+        ? !tdFunding
+        : !paymentAccounts.some(a=>a.id===fromAccountId && a.active && a.companyId===actualFrom))) ||
       (toAccountId && !paymentAccounts.some(a=>a.id===toAccountId && a.active && a.companyId===actualTo)) ||
       (paymentMethodId && !paymentMethods.some(m=>m.id===paymentMethodId && m.active)) ||
       (movementTypeId && !movementTypes.some(t=>t.id===movementTypeId && t.active && t.kind===entryKind))) {
@@ -389,6 +396,7 @@ export default function Home() {
         ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
         ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
         ...((entryKind==="cost"||entryKind==="expense")&&paidByEntityId?{paidByEntityId}:{}),
+        ...(tdFunding ? { fundingEntityId: tdFunding.companyId } : {}),
         description: description.trim(),
         ...(userFolio.trim() ? { userFolio: userFolio.trim() } : {}),
         amountCents, taxCents,
@@ -639,8 +647,16 @@ export default function Home() {
             </div>}
             {needsFrom && !paidByEntityId && <label>Cuenta de salida (opcional)
               <select value={fromAccountId} onChange={e=>setFromAccountId(e.target.value)}><option value="">No especificada</option>
-              {paymentAccounts.filter(a=>a.active && a.companyId===(entryKind==="reimbursement"?chosenAdvance?.fromEntityId:fromEntityId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+              {(entryKind==="personal_expense"
+                ? cataleyaTd
+                : paymentAccounts.filter(a=>a.active && a.companyId===(entryKind==="reimbursement"?chosenAdvance?.fromEntityId:fromEntityId)))
+                .map(a=><option key={a.id} value={a.id}>{a.name}{entryKind==="personal_expense"?" — Cataleya":""}</option>)}</select>
             </label>}
+            {entryKind==="personal_expense"&&<span className="field-hint">
+              Selecciona TD de Cataleya como cuenta de salida. Se descuenta efectivo de Cataleya,
+              pero el concepto sigue siendo gasto personal de Nelcy; no registres además un retiro por el mismo pago.
+              {!cataleyaTd.length&&" La cuenta TD de Cataleya aún no está activa en el catálogo de cuentas."}
+            </span>}
             {needsTo && <label>Cuenta de recepción (opcional)
               <select value={toAccountId} onChange={e=>setToAccountId(e.target.value)}><option value="">No especificada</option>
               {paymentAccounts.filter(a=>a.active && a.companyId===(entryKind==="reimbursement"?chosenAdvance?.paidByEntityId:toEntityId)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>

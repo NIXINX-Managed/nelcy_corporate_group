@@ -62,6 +62,14 @@ service cloud.firestore {
         exists(paymentAccountDoc(orgId, accountId)) &&
         get(paymentAccountDoc(orgId, accountId)).data.companyId == entityId;
     }
+    function validCataleyaTdFunding(orgId, fundingEntityId, accountId) {
+      let account = get(paymentAccountDoc(orgId, accountId)).data;
+      let owner = get(entityDoc(orgId, fundingEntityId)).data;
+      return fundingEntityId is string && accountId is string &&
+        account.companyId == fundingEntityId && account.name == 'TD' && account.active == true &&
+        owner.active == true && owner.type == 'company' &&
+        owner.name in ['Cataleya','Cataleia'];
+    }
     function validPaymentMethodRef(orgId, methodId) {
       return methodId is string && exists(paymentMethodDoc(orgId, methodId));
     }
@@ -159,7 +167,7 @@ service cloud.firestore {
           'externalRef','importBatchId','importRow','userFolio','customerId',
           'revision','voided','voidReason','updatedBy','updatedAt',
           'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId',
-          'paidByEntityId','reimbursedMovementId'
+          'paidByEntityId','fundingEntityId','reimbursedMovementId'
         ]) &&
         d.keys().hasAll([
           'date','kind','fromEntityId','toEntityId','categoryId','loanId',
@@ -180,10 +188,14 @@ service cloud.firestore {
         (!d.keys().hasAny(['paidByEntityId']) ||
           (d.kind in ['cost','expense'] && activeCompany(orgId,d.fromEntityId) &&
             activePersonal(orgId,d.paidByEntityId) && !d.keys().hasAny(['fromAccountId']))) &&
+        (!d.keys().hasAny(['fundingEntityId']) ||
+          (d.kind == 'personal_expense' && d.keys().hasAny(['fromAccountId']))) &&
         (!d.keys().hasAny(['reimbursedMovementId']) || d.kind == 'reimbursement') &&
         (!d.keys().hasAny(['fromAccountId']) ||
           (d.kind != 'income' && !d.keys().hasAny(['paidByEntityId']) &&
-            validAccountForEntity(orgId, d.fromAccountId, d.fromEntityId))) &&
+            (d.kind == 'personal_expense' && d.keys().hasAny(['fundingEntityId'])
+              ? validCataleyaTdFunding(orgId, d.fundingEntityId, d.fromAccountId)
+              : validAccountForEntity(orgId, d.fromAccountId, d.fromEntityId)))) &&
         (!d.keys().hasAny(['toAccountId']) ||
           (d.kind != 'cost' && d.kind != 'expense' && validAccountForEntity(orgId, d.toAccountId, d.toEntityId))) &&
         (!d.keys().hasAny(['paymentMethodId']) || validPaymentMethodRef(orgId, d.paymentMethodId)) &&
@@ -264,6 +276,7 @@ service cloud.firestore {
         'amountCents': d.amountCents, 'taxCents': d.taxCents,
         'customerId': d.get('customerId', ''),
         'paidByEntityId': d.get('paidByEntityId', ''),
+        'fundingEntityId': d.get('fundingEntityId', ''),
         'reimbursedMovementId': d.get('reimbursedMovementId', ''),
         'supplierId': d.get('supplierId', ''),
         'fromAccountId': d.get('fromAccountId', ''),
@@ -287,7 +300,7 @@ service cloud.firestore {
           'customerId','counterparty','description','amountCents','taxCents',
           'voided','voidReason','revision','updatedBy','updatedAt',
           'fromAccountId','toAccountId','paymentMethodId','movementTypeId','supplierId',
-          'paidByEntityId','reimbursedMovementId'
+          'paidByEntityId','fundingEntityId','reimbursedMovementId'
         ]) &&
         d.kind == old.kind && d.loanId == old.loanId &&
         (!old.keys().hasAny(['paidByEntityId']) ||

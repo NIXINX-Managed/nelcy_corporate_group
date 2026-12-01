@@ -1,23 +1,25 @@
 "use client";
 
 import type { Category, Entity, Movement, MovementKind, PaymentAccount, PaymentMethod } from "@/lib/finance";
-import { dollarsToCents } from "@/lib/finance";
+import { cataleyaTdAccounts, dollarsToCents } from "@/lib/finance";
 import type { ImportableMovement, PreviewLine } from "@/lib/bulk-excel";
 
 export const SPECIAL_TEMPLATES = {
   liability_payment: "NELCY-SPECIAL-TAX-1",
   loan_repayment: "NELCY-SPECIAL-LOAN-1",
-  personal_expense: "NELCY-SPECIAL-PERSONAL-1",
+  personal_expense: "NELCY-SPECIAL-PERSONAL-2",
   reimbursement: "NELCY-SPECIAL-REIMB-1",
 } as const;
 export type SpecialKind = keyof typeof SPECIAL_TEMPLATES;
+export const LEGACY_PERSONAL_LAYOUT = "NELCY-SPECIAL-PERSONAL-1";
+const LEGACY_PERSONAL_ACCOUNT_HEADER = "Cuenta personal de salida (opcional)";
 const HEADERS: Record<SpecialKind,string[]> = {
   liability_payment: ["Fecha (AAAA-MM-DD)", "Concepto de impuesto/obligación", "Beneficiario (CRA u otro)",
     "Total pagado (CAD)", "Cuenta de salida (opcional)", "Forma de pago (opcional)", "Folio (opcional)", "Observaciones"],
   loan_repayment: ["Fecha (AAAA-MM-DD)", "Préstamo original", "Abono pagado (CAD)",
     "Cuenta de salida (opcional)", "Cuenta de recepción (opcional)", "Forma de pago (opcional)", "Folio (opcional)", "Observaciones"],
   personal_expense: ["Fecha (AAAA-MM-DD)", "Concepto de gasto personal", "Total pagado (CAD)",
-    "Cuenta personal de salida (opcional)", "Forma de pago (opcional)", "Beneficiario", "Observaciones", "Folio (opcional)"],
+    "Cuenta de salida", "Forma de pago (opcional)", "Beneficiario", "Observaciones", "Folio (opcional)"],
   reimbursement: ["Fecha (AAAA-MM-DD)", "Gasto original adelantado por persona", "Total reembolsado (CAD)",
     "Cuenta empresarial de salida (opcional)", "Cuenta personal receptora (opcional)", "Forma de pago (opcional)", "Folio (opcional)", "Observaciones"],
 };
@@ -57,7 +59,7 @@ function downloadBlob(bytes:Uint8Array,filename:string){
   document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 }
 export function isSpecialKind(v:MovementKind):boolean{return v in SPECIAL_TEMPLATES;}
-export function isSpecialVersion(v:string):boolean{return Object.values(SPECIAL_TEMPLATES).some(x=>x===v);}
+export function isSpecialVersion(v:string):boolean{return v===LEGACY_PERSONAL_LAYOUT||Object.values(SPECIAL_TEMPLATES).some(x=>x===v);}
 
 export async function downloadSpecialLayout(kind:SpecialKind,entities:Entity[],categories:Category[],
   accounts:PaymentAccount[],methods:PaymentMethod[],movements:Movement[],scopedEntityId:string){
@@ -83,7 +85,8 @@ export async function downloadSpecialLayout(kind:SpecialKind,entities:Entity[],c
   sheet.getRow(1).font={bold:true,color:{argb:"FFFFFFFF"}};
   sheet.getRow(1).fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF1D365A"}};
   const catalog=wb.addWorksheet("Catalogos");
-  const acct=accounts.filter(a=>a.active&&(kind==="personal_expense"?a.companyId===selected?.id:kind==="liability_payment"?a.companyId===selected?.id:true));
+  const acct=kind==="personal_expense" ? cataleyaTdAccounts(entities,accounts) :
+    accounts.filter(a=>a.active&&(kind==="liability_payment"?a.companyId===selected?.id:true));
   const meth=methods.filter(m=>m.active);
   const cats=categories.filter(c=>c.active&&c.kind==="personal_expense");
   const loans=movements.filter(m=>m.kind==="loan"&&!m.voided);
@@ -113,16 +116,20 @@ export async function downloadSpecialLayout(kind:SpecialKind,entities:Entity[],c
         sheet.getCell(row,index).dataValidation={type:"list",allowBlank:true,formulae:["Lista"+list]};
     }
   }
-  downloadBlob(new Uint8Array(await wb.xlsx.writeBuffer()),"nelcy_"+kind+"_layout_v1.xlsx");
+  downloadBlob(new Uint8Array(await wb.xlsx.writeBuffer()),"nelcy_"+kind+"_layout_"+(kind==="personal_expense"?"v2":"v1")+".xlsx");
 }
 
 export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:SpecialKind,
   entities:Entity[],categories:Category[],accounts:PaymentAccount[],methods:PaymentMethod[],
   movements:Movement[],organizationId:string){
   const info=wb.getWorksheet("Instrucciones"),sheet=wb.getWorksheet("Movimientos");
-  if(!info||!sheet||clean(info.getCell("B1").value)!==SPECIAL_TEMPLATES[kind]||
+  const version=info?clean(info.getCell("B1").value):"";
+  const isLegacyPersonal=kind==="personal_expense" && version===LEGACY_PERSONAL_LAYOUT;
+  if(!info||!sheet||(!isLegacyPersonal&&version!==SPECIAL_TEMPLATES[kind])||
     clean(info.getCell("B2").value)!==kind)throw new Error("Plantilla especial de operación inválida.");
-  const heads=HEADERS[kind];
+  const heads=isLegacyPersonal
+    ? HEADERS.personal_expense.map(h=>h==="Cuenta de salida"?LEGACY_PERSONAL_ACCOUNT_HEADER:h)
+    : HEADERS[kind];
   if(heads.some((h,i)=>clean(sheet.getCell(1,i+1).value)!==h))throw new Error("Los encabezados de la plantilla han sido modificados.");
   if(sheet.rowCount>1001)throw new Error("Máximo 1000 movimientos.");
   const scope=clean(info.getCell("B3").value);
@@ -185,7 +192,14 @@ export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:Sp
       const cat=resolve(val(1),categories.filter(c=>c.active&&c.kind==="personal_expense"));
       if(!cat)errs.push("Concepto personal desconocido.");
       categoryId=cat?.id??null;
-      amountCents=money(raw[2]);fromAccountId=account(val(3),from?.id,"Fuente personal");
+      amountCents=money(raw[2]);
+      if(isLegacyPersonal){
+        fromAccountId=account(val(3),from?.id,"Fuente personal");
+      }else if(val(3)){
+        const td=resolve(val(3),cataleyaTdAccounts(entities,accounts));
+        if(!td)errs.push("Solo puedes seleccionar TD de Cataleya como cuenta de salida.");
+        fromAccountId=td?.id??"";
+      }
       paymentMethodId=method(val(4));counterparty=val(5);description=val(6);folio=val(7);
     }else{
       original=movements.find(m=>(m.kind==="cost"||m.kind==="expense")&&!m.voided&&
@@ -209,7 +223,10 @@ export async function parseSpecialWorkbook(wb:import("exceljs").Workbook,kind:Sp
     const movement:ImportableMovement={
       date:d,kind,fromEntityId:from?.id??null,toEntityId:to?.id??null,categoryId,
       loanId,amountCents,taxCents:0,counterparty,description,
-      ...(fromAccountId?{fromAccountId}:{}),...(toAccountId?{toAccountId}:{}),
+      ...(fromAccountId?{fromAccountId}:{}),
+      ...(kind==="personal_expense"&&!isLegacyPersonal&&fromAccountId
+        ? {fundingEntityId:accounts.find(a=>a.id===fromAccountId)?.companyId} : {}),
+      ...(toAccountId?{toAccountId}:{}),
       ...(paymentMethodId?{paymentMethodId}:{}),...(folio?{userFolio:folio}:{}),
       ...(refId?{reimbursedMovementId:refId}:{}),
     };

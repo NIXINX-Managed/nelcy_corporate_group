@@ -48,7 +48,7 @@ const reimbursement = (originalId) => ({
   createdBy: uid, createdAt: serverTimestamp(),
 });
 function auditSnapshot(source, revision = 0, reason = "") {
-  const fields = ["customerId", "paidByEntityId", "reimbursedMovementId", "supplierId",
+  const fields = ["customerId", "paidByEntityId", "fundingEntityId", "reimbursedMovementId", "supplierId",
     "fromAccountId", "toAccountId", "paymentMethodId", "movementTypeId"];
   return {
     date: source.date, kind: source.kind,
@@ -84,6 +84,26 @@ try {
   await seed(basePath + "/entities/cat", { name: "Cataleya", active: true, type: "company" });
   await seed(basePath + "/entities/nelcy", { name: "Nelcy", active: true, type: "personal" });
   await seed(basePath + "/categories/payroll", { name: "Payroll", active: true, kind: "cost" });
+  await seed(basePath + "/categories/utilities", { name: "Utilities", active: true, kind: "personal_expense" });
+  await seed(basePath + "/paymentAccounts/td-cataleya", { name: "TD", active: true, companyId: "cat" });
+  await seed(basePath + "/paymentAccounts/rbc-cataleya", { name: "RBC", active: true, companyId: "cat" });
+  await seed(basePath + "/paymentAccounts/td-inactive", { name: "TD", active: false, companyId: "cat" });
+  const personal=(id,accountId)=>setDoc(originalDoc(id), {
+    date: "2026-12-01", kind: "personal_expense", fromEntityId: "nelcy", toEntityId: null,
+    categoryId: "utilities", loanId: null, counterparty: "Utilities", description: "Direct TD payment",
+    amountCents: 6000, taxCents: 0, fundingEntityId: "cat", fromAccountId: accountId,
+    createdAt: serverTimestamp(), createdBy: uid,
+  });
+  await personal("personal-from-cataleya-td","td-cataleya");
+  assert.ok((await getDoc(originalDoc("personal-from-cataleya-td"))).exists(),
+    "Valid personal expenses may be funded from Cataleya TD");
+  await assert.rejects(personal("personal-from-inactive-td","td-inactive"),
+    error => error?.code === "permission-denied",
+    "Inactive TD accounts cannot fund new personal expenses");
+  await assert.rejects(personal("personal-from-cataleya-rbc","rbc-cataleya"),
+    error => error?.code === "permission-denied",
+    "Other company accounts must never be accepted as TD");
+
   for (const id of ["reimb-good", "audit-good", "atomic-attack"]) {
     await seed(basePath + "/movements/" + id, makeOriginal());
   }

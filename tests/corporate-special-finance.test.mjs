@@ -33,6 +33,7 @@ const accounts=[
   {id:"rbc",name:"RBC",companyId:"cat",active:true},
   {id:"cash",name:"Caja",companyId:"cat",active:true},
   {id:"personal-td",name:"TD Nelcy",companyId:"nelcy",active:true},
+  {id:"td-cataleya",name:"TD",companyId:"cat",active:true},
 ];
 const methods=[{id:"etransfer",name:"E-Transfer",active:true}];
 const original={id:"cost-1",date:"2026-11-13",kind:"cost",fromEntityId:"cat",toEntityId:null,
@@ -76,12 +77,14 @@ test("loan repayment remains linked to original loan and checks pending balance"
 test("personal costs are recorded separately from company profitability",async()=>{
   const {wb,sheet}=workbook("personal_expense","nelcy");
   sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
-    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
-  sheet.addRow(["2026-11-14","Utilities",155,"TD Nelcy [personal-td]","E-Transfer [etransfer]","Hydro","Home electricity",""]);
+    "Cuenta de salida","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-14","Utilities",155,"TD [td-cataleya]","E-Transfer [etransfer]","Hydro","Home electricity",""]);
   const out=await parse(wb,"personal_expense");assert.deepEqual(out.rows[0].errors,[]);
   assert.equal(out.rows[0].data.categoryId,"utilities");assert.equal(out.rows[0].data.fromEntityId,"nelcy");
   assert.equal(fin.profitability([out.rows[0].data],new Set(["cat"])).expense,0);
-  assert.equal(fin.selectedCashDelta(out.rows[0].data,new Set(["nelcy"])),-15500);
+  assert.equal(out.rows[0].data.fundingEntityId,"cat");
+  assert.equal(fin.selectedCashDelta(out.rows[0].data,new Set(["nelcy"])),0);
+  assert.equal(fin.selectedCashDelta(out.rows[0].data,new Set(["cat"])),-15500);
 });
 
 test("one exact reimbursement avoids counting the company expense twice",async()=>{
@@ -116,8 +119,8 @@ test("public Excel importer routes all four special template versions instead of
       line:["2026-11-20","Government HST","CRA",100,"RBC [rbc]","","","Tax"]},
     {kind:"loan_repayment",scope:"",headers:["Fecha (AAAA-MM-DD)","Préstamo original","Abono pagado (CAD)","Cuenta de salida (opcional)","Cuenta de recepción (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"],
       line:["2026-11-20","loan-1",200,"","RBC [rbc]","","","Loan"]},
-    {kind:"personal_expense",scope:"nelcy",headers:["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)","Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"],
-      line:["2026-11-20","Utilities",75,"TD Nelcy [personal-td]","","Hydro","Personal",""]},
+    {kind:"personal_expense",scope:"nelcy",headers:["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)","Cuenta de salida","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"],
+      line:["2026-11-20","Utilities",75,"TD [td-cataleya]","","Hydro","Personal",""]},
     {kind:"reimbursement",scope:"",headers:["Fecha (AAAA-MM-DD)","Gasto original adelantado por persona","Total reembolsado (CAD)","Cuenta empresarial de salida (opcional)","Cuenta personal receptora (opcional)","Forma de pago (opcional)","Folio (opcional)","Observaciones"],
       line:["2026-11-20","cost-1",220,"RBC [rbc]","TD Nelcy [personal-td]","","","Return"]},
   ];
@@ -133,9 +136,9 @@ test("public Excel importer routes all four special template versions instead of
 test("distinct personal expense concepts never collide in deterministic import IDs",async()=>{
   const {wb,sheet}=workbook("personal_expense","nelcy");
   sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
-    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
-  sheet.addRow(["2026-11-20","Utilities",80,"TD Nelcy [personal-td]","","Recurring","November",""]);
-  sheet.addRow(["2026-11-20","Insurance",80,"TD Nelcy [personal-td]","","Recurring","November",""]);
+    "Cuenta de salida","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-20","Utilities",80,"TD [td-cataleya]","","Recurring","November",""]);
+  sheet.addRow(["2026-11-20","Insurance",80,"TD [td-cataleya]","","Recurring","November",""]);
   const parsed=await parse(wb,"personal_expense");
   assert.deepEqual(parsed.rows.map(r=>r.errors),[[],[]]);
   assert.notEqual(parsed.rows[0].docId,parsed.rows[1].docId);
@@ -247,7 +250,7 @@ test("special tax workbook flags ambiguous historical no-folio payment for expli
 test("special Excel rejects ambiguous comma decimal while preserving valid thousands separator",async()=>{
   const {wb,sheet}=workbook("personal_expense","nelcy");
   sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
-    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+    "Cuenta de salida","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
   sheet.addRow(["2026-11-20","Utilities","13,80","","","Hydro","ambiguous comma decimal",""]);
   sheet.addRow(["2026-11-21","Utilities","1,380.20","","","Hydro","valid grouped thousands",""]);
   const out=await parse(wb,"personal_expense");
@@ -255,4 +258,35 @@ test("special Excel rejects ambiguous comma decimal while preserving valid thous
   assert.ok(out.rows[0].errors.some(e=>e.includes("Importe inválido")));
   assert.deepEqual(out.rows[1].errors,[]);
   assert.equal(out.rows[1].amountCents,138020);
+});
+
+test("personal v2 only accepts TD belonging to Cataleya, not a personal or other account",async()=>{
+  assert.deepEqual(fin.cataleyaTdAccounts(entities,accounts).map(a=>a.id),["td-cataleya"]);
+  assert.deepEqual(fin.cataleyaTdAccounts(
+    [...entities,{id:"cat-case",name:"CATАLEYA",type:"company",active:true}],
+    [...accounts,{id:"td-lower",name:"td",companyId:"cat",active:true},
+      {id:"td-case",name:"TD",companyId:"cat-case",active:true}]
+  ).map(a=>a.id),["td-cataleya"],"Frontend must not offer names that Firestore rejects");
+  const {wb,sheet}=workbook("personal_expense","nelcy");
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
+    "Cuenta de salida","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-22","Utilities",25,"TD Nelcy [personal-td]","","Hydro","Wrong owner",""]);
+  const result=await parse(wb,"personal_expense");
+  assert.ok(result.rows[0].errors.some(e=>e.includes("Solo puedes seleccionar TD")));
+  sheet.getCell("D2").value="RBC [rbc]";
+  const other=await parse(wb,"personal_expense");
+  assert.ok(other.rows[0].errors.some(e=>e.includes("Solo puedes seleccionar TD")));
+});
+test("personal v1 remains importable with its prior personal-account ownership",async()=>{
+  const {wb,sheet}=workbook("personal_expense","nelcy");
+  wb.getWorksheet("Instrucciones").getCell("B1").value=special.LEGACY_PERSONAL_LAYOUT;
+  sheet.addRow(["Fecha (AAAA-MM-DD)","Concepto de gasto personal","Total pagado (CAD)",
+    "Cuenta personal de salida (opcional)","Forma de pago (opcional)","Beneficiario","Observaciones","Folio (opcional)"]);
+  sheet.addRow(["2026-11-24","Utilities",40,"TD Nelcy [personal-td]","","Hydro","Legacy",""]);
+  const raw=new Uint8Array(await wb.xlsx.writeBuffer());
+  const file={name:"personal-v1.xlsx",size:raw.byteLength,arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)};
+  const result=await bulk.parseBulkFile(file,entities,categories,[],[original,loan],"nelcy-group",accounts,methods,[],[]);
+  assert.deepEqual(result.rows[0].errors,[]);
+  assert.equal(result.rows[0].data.fromAccountId,"personal-td");
+  assert.equal(result.rows[0].data.fundingEntityId,undefined);
 });

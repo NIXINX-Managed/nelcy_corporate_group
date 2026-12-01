@@ -99,3 +99,6 @@ Vercel debe hacer build automáticamente a través de la integración ya estable
 - No utilizar datos personales reales de nómina/bancos hasta validar el acceso y las reglas
   con pruebas de usuarios autorizados/no autorizados.
 \n\n## Actualización financiera noviembre 2026\n\nSe incorporaron catálogos CRUD de fuentes/cuentas por compañía, medios de pago y clasificaciones financieras; captura individual y Excel de pagos por transacción; costos/gastos con Total pagado y HST opcional; y exportaciones NDJSON para BigQuery. Consultar `docs/dwh/EXPORT_CONTRACT_V1.md`. **El despliegue requiere primero las reglas `firestore.production.rules`**, protegidas por NIXINX Control.\n
+## Manual para usuarios
+
+El manual operativo en español, con navegación, roles, catálogos, captura, Excel, gastos personales y uso de TD de Cataleya, se encuentra en [docs/MANUAL_USUARIO_NELCY_CORPORATE_GROUP.md](docs/MANUAL_USUARIO_NELCY_CORPORATE_GROUP.md). Comparte únicamente con usuarios autorizados: el repositorio es privado y puede requerir acceso a GitHub.
