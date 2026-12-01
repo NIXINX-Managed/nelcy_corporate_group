@@ -35,7 +35,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
   const [editing,setEditing] = useState<string|null>(null);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
-  const companies = useMemo(()=>entities.filter(e=>e.active && e.type==="company").sort((a,b)=>a.name.localeCompare(b.name)),[entities]);
+  const companies = useMemo(()=>entities.filter(e=>e.active).sort((a,b)=>a.name.localeCompare(b.name)),[entities]);
   const rows: Entry[] = useMemo(()=>{
     const source = catalog === "categories" ? categories :
       catalog === "paymentAccounts" ? paymentAccounts :
@@ -58,7 +58,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
     if(!canWrite||busy||!uid)return;
     const value=name.trim();
     if(!value||value.length>100){setNotice("Nombre requerido, máximo 100 caracteres.");return;}
-    if(catalog==="paymentAccounts"&&!companies.some(e=>e.id===companyId)){setNotice("Selecciona una empresa activa.");return;}
+    if(catalog==="paymentAccounts"&&!companies.some(e=>e.id===companyId)){setNotice("Selecciona una entidad activa (empresa o persona).");return;}
     const classification=catalog==="categories"?categoryKind:kind;
     if(rows.some(r=>r.id!==editing && clean(r.name)===clean(value) &&
       (catalog!=="paymentAccounts"||r.companyId===companyId) &&
@@ -95,7 +95,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
         {name:"Retiros",kind:"account_transfer"},
         {name:"Government Liabilities",kind:"liability_payment"},
         {name:"Cataleya Debt From Loans - Liabilities",kind:"loan"},
-        {name:"Nelcy Personal Expenses",kind:"personal_draw"},
+        {name:"Nelcy Personal Expenses",kind:"personal_expense"},
         {name:"Asset - Préstamo entre entidades",kind:"loan"},
         {name:"Liabilities - Abono a préstamos",kind:"loan_repayment"},
       ];
@@ -139,10 +139,10 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
       <label>Catálogo<select value={catalog} onChange={e=>switchCatalog(e.target.value as CatalogKey)}>
         {(Object.entries(labels) as [CatalogKey,string][]).map(([key,label])=><option value={key} key={key}>{label}</option>)}
       </select></label>
-      {catalog==="paymentAccounts"&&<label>Empresa propietaria
+      {catalog==="paymentAccounts"&&<label>Entidad propietaria
         <select value={companyId} disabled={Boolean(editing)} onChange={e=>setCompanyId(e.target.value)}>
-          <option value="">Seleccionar compañía</option>
-          {companies.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
+          <option value="">Seleccionar empresa o persona</option>
+          {companies.map(e=><option key={e.id} value={e.id}>{e.name} ({e.type==="personal"?"Personal":"Empresa"})</option>)}
         </select></label>}
       <label>{editing?"Modificar nombre":"Nuevo nombre"}
         <input value={name} maxLength={100} placeholder={catalog==="paymentAccounts"?"RBC, TD, Caja...":catalog==="paymentMethods"?"Cash, Cheque, E-Transfer...":catalog==="movementTypes"?"Government Liabilities, Asset...":catalog==="suppliers"?"Nombre del proveedor":"Concepto"} onChange={e=>setName(e.target.value)} disabled={!canWrite||busy}/>
@@ -163,7 +163,7 @@ export function FinancialCatalogs({categories,entities,paymentAccounts,paymentMe
     </div>}
     {notice&&<p className="bulk-feedback" role="status">{notice}</p>}
     <div className="table-wrap"><table><thead><tr><th>Nombre</th>{(catalog==="categories"||catalog==="movementTypes")&&<th>Naturaleza</th>}
-      {catalog==="paymentAccounts"&&<th>Empresa</th>}<th>Estado</th>{canWrite&&<th>Acciones</th>}</tr></thead>
+      {catalog==="paymentAccounts"&&<th>Entidad</th>}<th>Estado</th>{canWrite&&<th>Acciones</th>}</tr></thead>
       <tbody>{rows.map(r=><tr key={r.id}><td>{r.name}</td>
         {(catalog==="categories"||catalog==="movementTypes")&&<td>{kindName(r.kind)}</td>}
         {catalog==="paymentAccounts"&&<td>{entities.find(e=>e.id===r.companyId)?.name??"—"}</td>}
