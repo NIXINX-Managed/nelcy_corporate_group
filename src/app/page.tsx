@@ -66,6 +66,12 @@ export default function Home() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [movementMode, setMovementMode] = useState<"single" | "bulk">("single");
+  const [search, setSearch] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [sort, setSort] = useState({ column: "Fecha", descending: true });
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
   const [year, setYear] = useState("");
   const [selectedEntity, setSelectedEntity] = useState("companies");
   const [notice, setNotice] = useState("");
@@ -254,7 +260,6 @@ export default function Home() {
       (m.paidByEntityId && selectedIds.has(m.paidByEntityId)) ||
       (m.fundingEntityId && selectedIds.has(m.fundingEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
-  const historyRows = historyView === "all" ? filteredHistory : filteredHistory.filter(m => m.kind === historyView);
   const expenseCells: Record<string, (m: Movement) => string> = {
     "Fecha": m => m.date,
     "Categoría": m => kindOf(m.categoryId),
@@ -288,6 +293,25 @@ export default function Home() {
   const defaults = showExpenses ? defaultExpenseColumns : availableColumns;
   const selectedColumns = columnsByView[historyView] ?? defaults;
   const visibleColumns = availableColumns.filter(column => selectedColumns.includes(column));
+  const dataColumns = availableColumns.filter(column => column !== "Acciones");
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const term = normalize(search.trim());
+  const historyRows = filteredHistory.filter(m =>
+    (historyView === "all" || m.kind === historyView) &&
+    (!dateFrom || m.date >= dateFrom) && (!dateTo || m.date <= dateTo) &&
+    (!term || dataColumns.some(column => normalize(String(cells[column](m))).includes(term)))
+  );
+  const compareText = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+  historyRows.sort((a, b) => {
+    let diff: number;
+    if (sort.column === "HST") diff = a.taxCents - b.taxCents;
+    else if (sort.column === "Valor" || sort.column === "Importe") diff = a.amountCents - b.amountCents;
+    else diff = compareText.compare(String(cells[sort.column](a)), String(cells[sort.column](b)));
+    return (sort.descending ? -diff : diff) || compareText.compare(a.id, b.id);
+  });
+  const pages = Math.max(1, Math.ceil(historyRows.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const start = (currentPage - 1) * pageSize;
   function selectColumns(columns: string[]) {
     if (columns.length) setColumnsByView(previous => ({ ...previous, [historyView]: columns }));
   }
@@ -497,11 +521,11 @@ export default function Home() {
         <div className="scope-description"><strong>Vista activa: {perspectiveLabel}</strong>
           <span>Los reportes y el historial muestran solo esta perspectiva. Los movimientos entre entidades siguen vinculados a ambos lados.</span></div>
         <div className="filters scope-filters">
-          <label>Ejercicio<select value={year} onChange={(e) => setYear(e.target.value)}>
+          <label>Ejercicio<select value={year} onChange={(e) => { setYear(e.target.value); setPage(1); setDateFrom(""); setDateTo(""); }}>
             {Array.from(new Set([year, ...movements.map((m) => m.date.slice(0, 4))])).filter(Boolean)
               .sort().reverse().map((y) => <option key={y}>{y}</option>)}
           </select></label>
-          <label>Compañía / vista<select value={selectedEntity} onChange={(e) => setSelectedEntity(e.target.value)}>
+          <label>Compañía / vista<select value={selectedEntity} onChange={(e) => { setSelectedEntity(e.target.value); setPage(1); }}>
             <option value="companies">Todas las empresas</option>
             <option value="all">Consolidado general (+ personal)</option>
             <optgroup label="Empresas">
@@ -724,10 +748,19 @@ export default function Home() {
         </form>}
         <section className="panel"><div className="panel-title"><h2>Historial de movimientos</h2><span>{historyRows.length} en esta vista · {movements.length} globales</span></div>
           <p className="small-note">Historial filtrado por: <strong>{perspectiveLabel}</strong> · {year}. Cambia la vista en la barra superior. Las transferencias se muestran desde ambas entidades, sin duplicarlas en el consolidado.</p>
-          <label>Vista del historial <select value={historyView} onChange={e => setHistoryView(e.target.value)}>
+          <label>Vista del historial <select value={historyView} onChange={e => { setHistoryView(e.target.value); setPage(1); setSort({ column: "Fecha", descending: true }); }}>
             <option value="all">Todos los movimientos</option>
             {Object.entries(movementLabels).map(([kind, label]) => <option key={kind} value={kind}>{kind === "income" ? "Ingresos" : kind === "expense" ? "Gastos" : label}</option>)}
           </select></label>
+          <div className="form-grid">
+            <label>Buscar en el historial<input type="search" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label>
+            <label>Desde<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e => { setDateFrom(e.target.value); setPage(1); }} /></label>
+            <label>Hasta<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e => { setDateTo(e.target.value); setPage(1); }} /></label>
+            <label>Registros por página<select value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}>
+              {[10, 25, 50, 100, 200].map(size => <option key={size}>{size}</option>)}
+            </select></label>
+          </div>
+          {dateFrom && dateTo && dateFrom > dateTo && <p role="alert">La fecha final debe ser igual o posterior a la inicial.</p>}
           {showExpenses &&
             <button type="button" disabled={!historyRows.length} onClick={async () => {
               try {
@@ -746,15 +779,24 @@ export default function Home() {
             </label>)}
             <button type="button" onClick={() => selectColumns(defaults)}>Restablecer vista</button>
           </fieldset>}
-          <div className="table-wrap"><table><thead><tr>{visibleColumns.map(column => <th key={column} scope="col">
-            <details><summary aria-label={`Opciones de ${column}`}>{column} ▾</summary>
+          <div className="table-wrap" style={{ marginTop: "1.5rem" }}><table><thead><tr>{visibleColumns.map(column => <th key={column} scope="col" aria-sort={sort.column === column ? (sort.descending ? "descending" : "ascending") : undefined}>
+            {column}
+            <details><summary style={{ cursor: "pointer", textDecoration: "underline", marginTop: "0.35rem" }} aria-label={`Opciones de ${column}`}>Opciones ▾</summary>
+              {column !== "Acciones" && [false, true].map(descending => <button type="button" key={String(descending)}
+                onClick={() => { setSort({ column, descending }); setPage(1); }}>
+                {descending ? "Orden descendente" : "Orden ascendente"}
+              </button>)}
               <button type="button" disabled={visibleColumns.length === 1} onClick={() => selectColumns(visibleColumns.filter(c => c !== column))}>Ocultar columna</button>
             </details>
           </th>)}</tr></thead>
-            <tbody>{historyRows.slice(0, 200).map(m => <tr key={m.id}>{visibleColumns.map(column => <td key={column}>{cells[column](m)}</td>)}</tr>)}</tbody>
+            <tbody>{historyRows.slice(start, start + pageSize).map(m => <tr key={m.id}>{visibleColumns.map(column => <td key={column}>{cells[column](m)}</td>)}</tr>)}</tbody>
           </table></div>
-          {!historyRows.length && <p className="empty">No hay movimientos en la perspectiva y ejercicio seleccionados.</p>}
-          {historyRows.length > 200 && <p className="small-note">Vista preliminar: se muestran los 200 movimientos más recientes.</p>}
+          {!historyRows.length && <p className="empty">No hay movimientos que coincidan con los filtros seleccionados.</p>}
+          {!!historyRows.length && <nav aria-label="Paginación del historial">
+            <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Anterior</button>
+            <span aria-live="polite"> {start + 1}–{Math.min(start + pageSize, historyRows.length)} de {historyRows.length} · Página {currentPage} de {pages} </span>
+            <button type="button" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Siguiente</button>
+          </nav>}
         </section>
       </>}
     </div>
