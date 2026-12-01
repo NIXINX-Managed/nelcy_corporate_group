@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  addDoc, collection, doc, getDoc, onSnapshot, serverTimestamp,
+  addDoc, collection, doc, getDoc, onSnapshot, runTransaction, serverTimestamp,
   type DocumentData,
 } from "firebase/firestore";
 import {
@@ -86,6 +86,8 @@ export default function Home() {
   const [counterparty, setCounterparty] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [supplierId, setSupplierId] = useState("");
+  const [paidByEntityId, setPaidByEntityId] = useState("");
+  const [reimbursedMovementId, setReimbursedMovementId] = useState("");
   const [description, setDescription] = useState("");
   const [userFolio, setUserFolio] = useState("");
 
@@ -210,6 +212,19 @@ export default function Home() {
     }
     return [...result.values()].sort((a, b) => a.kind.localeCompare(b.kind) || b.total - a.total);
   }, [filteredMovements, selectedIds]);
+  const personalEntries = useMemo(() => movements.filter(m=>m.kind==="personal_expense"&&!m.voided&&
+    m.date.startsWith(year+"-")&&entities.some(e=>e.id===m.fromEntityId&&e.type==="personal")), [movements,entities,year]);
+  const personalMonths = useMemo(()=>monthNames.map((label,index)=>({
+    label,total:personalEntries.filter(m=>m.date.slice(5,7)===pad(index+1)).reduce((sum,m)=>sum+m.amountCents,0)
+  })),[personalEntries]);
+  const personalByCategory = useMemo(()=>{
+    const items=new Map<string,number>();
+    for(const movement of personalEntries)items.set(movement.categoryId??"", (items.get(movement.categoryId??"")??0)+movement.amountCents);
+    return [...items].sort((a,b)=>b[1]-a[1]);
+  },[personalEntries]);
+  const advancedExpenses=useMemo(()=>movements.filter(m=>(m.kind==="cost"||m.kind==="expense")&&!m.voided&&
+    m.paidByEntityId&&!movements.some(x=>x.kind==="reimbursement"&&x.reimbursedMovementId===m.id)),[movements]);
+  const chosenAdvance=advancedExpenses.find(m=>m.id===reimbursedMovementId);
   const loans = useMemo(() => movements.filter((m) => m.kind === "loan" && !m.voided), [movements]);
   const loanBalances = useMemo(() => loans.map((loan) => ({
     ...loan,
@@ -234,9 +249,9 @@ export default function Home() {
   const availableCategories = categories.filter((c) => c.active && c.kind === entryKind);
   const incomeCompany = entryKind === "income" && entities.some((e) => e.id === toEntityId && e.type === "company" && e.active);
   const incomeCustomers = customers.filter((c) => c.companyId === toEntityId && c.active).sort((a, b) => a.name.localeCompare(b.name));
-  const isOrdinary = ["income", "cost", "expense"].includes(entryKind);
+  const isOrdinary = ["income", "cost", "expense","personal_expense"].includes(entryKind);
   const isIncoming = entryKind === "income";
-  const isOutgoing = entryKind === "cost" || entryKind === "expense" || entryKind === "liability_payment";
+  const isOutgoing = entryKind === "cost" || entryKind === "expense" || entryKind === "liability_payment" || entryKind === "personal_expense";
   const needsTo = !isOutgoing;
   const needsFrom = !isIncoming;
   const nameOf = (id: string | null) => entities.find((e) => e.id === id)?.name ?? "—";
@@ -262,6 +277,40 @@ export default function Home() {
   async function createMovement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user || !canWrite) return;
+    if(entryKind==="reimbursement"){
+      const original=advancedExpenses.find(m=>m.id===reimbursedMovementId);
+      if(!original||!original.paidByEntityId){setNotice("Selecciona un gasto pendiente de reembolso.");return;}
+      const sender=original.fromEntityId,receiver=original.paidByEntityId;
+      if(!sender||!receiver){setNotice("La empresa y la persona del gasto original deben existir.");return;}
+      if(fromAccountId&&!paymentAccounts.some(a=>a.id===fromAccountId&&a.active&&a.companyId===sender)||
+        toAccountId&&!paymentAccounts.some(a=>a.id===toAccountId&&a.active&&a.companyId===receiver)||
+        paymentMethodId&&!paymentMethods.some(m=>m.id===paymentMethodId&&m.active)){
+        setNotice("Revisa cuentas y forma de pago del reembolso.");return;
+      }
+      setBusy(true);setNotice("");
+      try{
+        const db=firebaseServices().db,base=["organizations",organizationId,"movements"];
+        const origin=doc(db,...base,original.id),reimb=doc(db,...base,"reimb_"+original.id);
+        await runTransaction(db,async tx=>{
+          const originalSnap=await tx.get(origin),reimbSnap=await tx.get(reimb);
+          if(reimbSnap.exists())throw new Error("El gasto ya fue reembolsado.");
+          if(!originalSnap.exists()||originalSnap.data().voided||
+            originalSnap.data().paidByEntityId!==receiver||originalSnap.data().amountCents!==original.amountCents)
+            throw new Error("El gasto original cambió; recarga antes de reembolsar.");
+          tx.set(reimb,{
+            date:entryDate,kind:"reimbursement",fromEntityId:sender,toEntityId:receiver,
+            categoryId:null,loanId:null,reimbursedMovementId:original.id,
+            amountCents:original.amountCents,taxCents:0,counterparty:entities.find(e=>e.id===receiver)?.name??"",
+            description:description.trim(),
+            ...(fromAccountId?{fromAccountId}:{}),...(toAccountId?{toAccountId}:{}),
+            ...(paymentMethodId?{paymentMethodId}:{}),createdAt:serverTimestamp(),createdBy:user.uid
+          });
+        });
+        setReimbursedMovementId("");setFromAccountId("");setToAccountId("");setPaymentMethodId("");setDescription("");
+        setNotice("Reembolso registrado una sola vez y vinculado al gasto empresarial original.");
+      }catch(error){setNotice(messageFromError(error));}finally{setBusy(false);}
+      return;
+    }
     const amountCents = dollarsToCents(amount);
     const expenseTaxCents = (entryKind === "cost" || entryKind === "expense") ? dollarsToCents(taxAmount.trim() || "0") : 0;
     const netCents = !isOrdinary ? amountCents : isIncoming ? dollarsToCents(netAmount) : amountCents - expenseTaxCents;
@@ -288,6 +337,13 @@ export default function Home() {
     }
     if (entryKind === "liability_payment" && entities.find(e=>e.id===actualFrom)?.type!=="company") {
       setNotice("Los pagos de obligaciones deben salir de una empresa."); return;
+    }
+    if (entryKind === "personal_expense" && entities.find(e=>e.id===actualFrom)?.type!=="personal") {
+      setNotice("Los gastos personales deben salir de una entidad personal, no de Cataleya.");return;
+    }
+    if ((entryKind === "cost" || entryKind === "expense") && paidByEntityId &&
+      (!entities.some(e=>e.id===paidByEntityId&&e.type==="personal"&&e.active)||Boolean(fromAccountId))) {
+      setNotice("Si una persona adelantó el pago, no selecciones además una cuenta bancaria empresarial.");return;
     }
     if (entryKind === "personal_draw" &&
       (entities.find((e) => e.id === actualFrom)?.type !== "company" ||
@@ -328,6 +384,7 @@ export default function Home() {
         counterparty: selectedCustomer ? selectedCustomer.name : selectedSupplier ? selectedSupplier.name : counterparty.trim(),
         ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
         ...(selectedSupplier ? { supplierId: selectedSupplier.id } : {}),
+        ...((entryKind==="cost"||entryKind==="expense")&&paidByEntityId?{paidByEntityId}:{}),
         description: description.trim(),
         ...(userFolio.trim() ? { userFolio: userFolio.trim() } : {}),
         amountCents, taxCents,
@@ -337,7 +394,7 @@ export default function Home() {
         ...(movementTypeId ? { movementTypeId } : {}),
         createdAt: serverTimestamp(), createdBy: user.uid,
       });
-      setAmount(""); setNetAmount(""); setTaxAmount("0"); setFromAccountId(""); setToAccountId(""); setPaymentMethodId(""); setMovementTypeId(""); setCounterparty(""); setCustomerId(""); setSupplierId(""); setDescription(""); setUserFolio(""); setLoanId("");
+      setAmount(""); setNetAmount(""); setTaxAmount("0"); setFromAccountId(""); setToAccountId(""); setPaymentMethodId(""); setMovementTypeId(""); setCounterparty(""); setCustomerId(""); setSupplierId(""); setPaidByEntityId(""); setReimbursedMovementId(""); setDescription(""); setUserFolio(""); setLoanId("");
       setNotice("Movimiento guardado en Firestore.");
     } catch (error) { setNotice(messageFromError(error)); }
     finally { setBusy(false); }
