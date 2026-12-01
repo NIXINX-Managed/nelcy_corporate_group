@@ -260,6 +260,8 @@ export default function Home() {
       (m.paidByEntityId && selectedIds.has(m.paidByEntityId)) ||
       (m.fundingEntityId && selectedIds.has(m.fundingEntityId)))
   ).sort((a,b) => b.date.localeCompare(a.date)), [movements, year, selectedIds]);
+  const nameOf = (id: string | null) => entities.find((e) => e.id === id)?.name ?? "—";
+  const kindOf = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "—";
   const expenseCells: Record<string, (m: Movement) => string> = {
     "Fecha": m => m.date,
     "Categoría": m => kindOf(m.categoryId),
@@ -327,8 +329,6 @@ export default function Home() {
   const isOutgoing = entryKind === "cost" || entryKind === "expense" || entryKind === "liability_payment" || entryKind === "personal_expense";
   const needsTo = !isOutgoing;
   const needsFrom = !isIncoming;
-  const nameOf = (id: string | null) => entities.find((e) => e.id === id)?.name ?? "—";
-  const kindOf = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "—";
 
   async function googleLogin() {
     setNotice("");
@@ -748,11 +748,11 @@ export default function Home() {
         </form>}
         <section className="panel"><div className="panel-title"><h2>Historial de movimientos</h2><span>{historyRows.length} en esta vista · {movements.length} globales</span></div>
           <p className="small-note">Historial filtrado por: <strong>{perspectiveLabel}</strong> · {year}. Cambia la vista en la barra superior. Las transferencias se muestran desde ambas entidades, sin duplicarlas en el consolidado.</p>
-          <label>Vista del historial <select value={historyView} onChange={e => { setHistoryView(e.target.value); setPage(1); setSort({ column: "Fecha", descending: true }); }}>
+          <div className="history-filters">
+            <label>Vista del historial <select value={historyView} onChange={e => { setHistoryView(e.target.value); setPage(1); setSort({ column: "Fecha", descending: true }); }}>
             <option value="all">Todos los movimientos</option>
             {Object.entries(movementLabels).map(([kind, label]) => <option key={kind} value={kind}>{kind === "income" ? "Ingresos" : kind === "expense" ? "Gastos" : label}</option>)}
           </select></label>
-          <div className="form-grid">
             <label>Buscar en el historial<input type="search" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label>
             <label>Desde<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e => { setDateFrom(e.target.value); setPage(1); }} /></label>
             <label>Hasta<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e => { setDateTo(e.target.value); setPage(1); }} /></label>
