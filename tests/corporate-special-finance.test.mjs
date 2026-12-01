@@ -7,11 +7,12 @@ import ExcelJS from "exceljs";
 function transpile(path,aliases={}){
   const src=fs.readFileSync(new URL("../"+path,import.meta.url),"utf8");
   const output=ts.transpileModule(src,{fileName:path,compilerOptions:{
-    module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022
+    module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX
   }}).outputText;
   const mod={exports:{}};
   new Function("module","exports","require",output)(mod,mod.exports,name=>{
     if(name==="exceljs")return {default:ExcelJS};
+    if(name==="react"||name==="react/jsx-runtime"||name==="firebase/firestore"||name==="@/lib/firebase")return {};
     if(name in aliases)return aliases[name];
     throw Error("Unexpected module "+name);
   });
@@ -20,6 +21,7 @@ function transpile(path,aliases={}){
 const fin=transpile("src/lib/finance.ts");
 const special=transpile("src/lib/special-excel.ts",{"@/lib/finance":fin});
 const bulk=transpile("src/lib/bulk-excel.ts",{"@/lib/finance":fin,"@/lib/special-excel":special});
+const catalog=transpile("src/components/catalog-import.tsx");
 const entities=[
   {id:"cat",name:"Cataleya",type:"company",active:true},
   {id:"properties",name:"Properties",type:"company",active:true},
@@ -136,4 +138,23 @@ test("distinct personal expense concepts never collide in deterministic import I
   const parsed=await parse(wb,"personal_expense");
   assert.deepEqual(parsed.rows.map(r=>r.errors),[[],[]]);
   assert.notEqual(parsed.rows[0].docId,parsed.rows[1].docId);
+});
+
+test("old and new category catalog Excel headers are both accepted",async()=>{
+  for(const header of ["Clasificación (Ingreso/Costo/Gasto)","Clasificación (Ingreso/Costo/Gasto/Gasto personal)"]){
+    const wb=new ExcelJS.Workbook();
+    const info=wb.addWorksheet("Instrucciones");
+    info.getCell("B1").value="NELCY-CATALOG-1";
+    info.getCell("B2").value="categories";
+    const sheet=wb.addWorksheet("Catalogo");
+    sheet.addRow(["Nombre",header]);
+    sheet.addRow(["Company Expense","Gasto"]);
+    if(header.includes("personal"))sheet.addRow(["Utilities","Gasto personal"]);
+    const raw=new Uint8Array(await wb.xlsx.writeBuffer());
+    const file={name:"categories.xlsx",size:raw.byteLength,arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)};
+    const rows=await catalog.parse(file,"categories",[],[]);
+    assert.deepEqual(rows.map(r=>r.errors),rows.map(()=>[]));
+    assert.equal(rows[0].type,"expense");
+    if(header.includes("personal"))assert.equal(rows[1].type,"personal_expense");
+  }
 });
