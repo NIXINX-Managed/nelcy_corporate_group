@@ -21,7 +21,7 @@ test("every normal Corporate data path reuses guarded membership",()=>{
 });
 
 test("preview lease is server-managed, scoped and expires according to Firestore time",()=>{
-  assert.match(preview,/match \/nixinxControl\/\{docId\} \{[\s\S]*?allow read, write: if false;/);
+  assert.match(preview,/match \/nixinxControl\/\{docId\} \{[\s\S]*?allow list, create, update, delete: if false;/);
   for(const c of [
     "exists(controlLeaseDoc(orgId))",
     "get(controlLeaseDoc(orgId)).data.active == true",

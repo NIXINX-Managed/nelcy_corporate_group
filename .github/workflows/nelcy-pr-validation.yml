@@ -26,12 +26,18 @@ jobs:
         run: TZ=America/Toronto node tests/regression-check.cjs
       - name: NIXINX Control contract tests
         run: node --test tests/nixinx-control-gate.test.mjs tests/nixinx-preview-rules.test.mjs
+      - name: Live lease session and ordered writer tests
+        run: |
+          node --test tests/control-lease-monitor.test.mjs
+          python3 -m unittest discover -s tests -p 'test_license_writer.py'
       - name: Finance and NIXINX Control contract tests
         run: node --test tests/corporate-financial-v2.test.mjs tests/corporate-special-finance.test.mjs tests/nixinx-control-gate.test.mjs tests/nixinx-preview-rules.test.mjs
       - name: Compile production Firestore rules in emulator
         run: npx --yes firebase-tools@14 emulators:exec --project demo-nelcy --config firebase.production.json --only firestore "echo Firestore-rules-compiled"
       - name: Firestore atomic reimbursement integrity with authenticated writer
         run: npx --yes firebase-tools@14 emulators:exec --project demo-nelcy --config firebase.production.json --only firestore "node tests/corporate-atomic-security.test.mjs"
+      - name: Firestore live revocation and restricted lease observation
+        run: npx --yes firebase-tools@14 emulators:exec --project demo-nelcy --config firebase.production.json --only firestore "node tests/corporate-live-access.test.mjs"
       - name: ESLint
         run: npm run lint
       - name: Next.js build
