@@ -7,6 +7,10 @@ service cloud.firestore {
     function memberDoc(orgId) {
       return /databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid);
     }
+    function canObserveControlLease(orgId) {
+      return signedIn() && exists(memberDoc(orgId)) &&
+        get(memberDoc(orgId)).data.role in ['admin', 'editor', 'viewer'];
+    }
     function hasActiveControlLease(orgId) {
       let leasePath = /databases/$(database)/documents/organizations/$(orgId)/nixinxControl/access;
       return exists(leasePath) &&
@@ -340,6 +344,11 @@ service cloud.firestore {
       allow get: if isMember(orgId);
       allow list, create, update, delete: if false;
 
+      match /nixinxControl/{docId} {
+        // Members must also observe revocation; writes remain server-only.
+        allow get: if docId == 'access' && canObserveControlLease(orgId);
+        allow list, create, update, delete: if false;
+      }
       match /members/{uid} {
         // La asignación/revocación de permisos se hace desde Firebase Console
         // o mediante un backend administrativo; nunca desde el cliente.

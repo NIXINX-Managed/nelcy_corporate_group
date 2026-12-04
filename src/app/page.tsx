@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  addDoc, collection, doc, getDoc, onSnapshot, runTransaction, serverTimestamp,
+  addDoc, collection, doc, getDocFromServer, onSnapshot, runTransaction, serverTimestamp,
   type DocumentData,
 } from "firebase/firestore";
 import {
@@ -25,6 +25,9 @@ import { FinancialCatalogImport } from "@/components/financial-catalog-import";
 import { CustomerImport } from "@/components/customer-import";
 import { WarehouseExport } from "@/components/warehouse-export";
 import { MovementActions } from "@/components/movement-actions";
+import { useCorporateAccess } from "@/components/corporate-access-boundary";
+import { watchControlLease } from "@/lib/watch-control-lease";
+import type { ControlLeaseDenialReason } from "@/lib/control-lease-monitor";
 
 const columnPreferenceKey = (uid: string, view: string) =>
   JSON.stringify(["nelcy.history.columns.v1", organizationId, uid, view]);
@@ -68,6 +71,7 @@ const defaultExpenseColumns = ["Fecha", "Categoría", "Descripción del gasto", 
 
 export default function Home() {
   const router = useRouter();
+  const {environment, block} = useCorporateAccess();
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<Status>(() => isFirebaseConfigured() ? "loading" : "config-error");
   const [role, setRole] = useState<UserRole | null>(null);
@@ -155,10 +159,19 @@ export default function Home() {
     const org = doc(db, "organizations", organizationId);
     const member = doc(org, "members", user.uid);
     const unsubscribers: (() => void)[] = [];
+    const stop = () => {
+      active = false;
+      unsubscribers.splice(0).forEach(unsubscribe => unsubscribe());
+    };
+    const denyAccess = (reason: ControlLeaseDenialReason = "revoked") => {
+      if (!active) return;
+      stop();
+      block(reason);
+    };
 
     (async () => {
       try {
-        const access = await getDoc(member);
+        const access = await getDocFromServer(member);
         if (!active) return;
         if (!access.exists() || !["admin", "editor", "viewer"].includes(access.data().role)) {
           setStatus("unauthorized");
@@ -166,42 +179,50 @@ export default function Home() {
         }
         setRole(access.data().role as UserRole);
         function subscribe<T extends { id: string }>(name: string, update: (rows: T[]) => void) {
-          let unsubscribe: (() => void) | undefined;
-          let retryTimer: number | undefined;
-          const listen = () => {
+          if (!active) return;
+          const unsubscribe = onSnapshot(collection(org, name), (snap) => {
+            if (active) update(readDocs<T>(snap.docs));
+          }, (error) => {
             if (!active) return;
-            unsubscribe = onSnapshot(collection(org, name), (snap) => {
-              if (active) update(readDocs<T>(snap.docs));
-            }, (error) => {
-              if (!active) return;
-              setNotice(`Error de lectura: ${error.message}`);
-              if (error.code === "permission-denied") {
-                // Firestore closes denied listeners. Reconnect after the next lease renewal.
-                retryTimer = window.setTimeout(listen, 12_000);
-              }
-            });
-          };
-          unsubscribers.push(() => {
-            unsubscribe?.();
-            window.clearTimeout(retryTimer);
+            if (error.code === "permission-denied" || error.code === "unauthenticated") {
+              denyAccess();
+              return;
+            }
+            setNotice(`Error de lectura: ${error.message}`);
           });
-          listen();
+          if (active) unsubscribers.push(unsubscribe);
+          else unsubscribe();
         }
-        subscribe<Entity>("entities", setEntities);
-        subscribe<Category>("categories", setCategories);
-        subscribe<Customer>("customers", setCustomers);
-        subscribe<Movement>("movements", setMovements);
-        subscribe<PaymentAccount>("paymentAccounts", setPaymentAccounts);
-        subscribe<PaymentMethod>("paymentMethods", setPaymentMethods);
-        subscribe<MovementType>("movementTypes", setMovementTypes);
-        subscribe<Supplier>("suppliers", setSuppliers);
-        setStatus("ready");
+        // Do not show or subscribe to financial data until the local permission
+        // is confirmed by the server. The observer itself cannot write a lease.
+        const stopLease = watchControlLease({
+          db, orgId: organizationId, environment, onDenied: denyAccess,
+          onAllowed: () => {
+            if (!active) return;
+            subscribe<Entity>("entities", setEntities);
+            subscribe<Category>("categories", setCategories);
+            subscribe<Customer>("customers", setCustomers);
+            subscribe<Movement>("movements", setMovements);
+            subscribe<PaymentAccount>("paymentAccounts", setPaymentAccounts);
+            subscribe<PaymentMethod>("paymentMethods", setPaymentMethods);
+            subscribe<MovementType>("movementTypes", setMovementTypes);
+            subscribe<Supplier>("suppliers", setSuppliers);
+            if (active) setStatus("ready");
+          },
+        });
+        if (active) unsubscribers.push(stopLease);
+        else stopLease();
       } catch (error) {
+        if (error && typeof error === "object" && "code" in error &&
+            (error.code === "permission-denied" || error.code === "unauthenticated")) {
+          denyAccess();
+          return;
+        }
         if (active) { setStatus("unauthorized"); setNotice(messageFromError(error)); }
       }
     })();
-    return () => { active = false; unsubscribers.forEach((unsubscribe) => unsubscribe()); };
-  }, [user, retry]);
+    return stop;
+  }, [user, retry, environment, block]);
 
   const canWrite = role === "admin" || role === "editor";
   const sortedEntities = useMemo(() => [...entities].sort((a, b) => a.name.localeCompare(b.name)), [entities]);

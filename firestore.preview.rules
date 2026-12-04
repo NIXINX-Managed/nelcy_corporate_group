@@ -7,6 +7,10 @@ service cloud.firestore {
     function memberDoc(orgId) {
       return /databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid);
     }
+    function canObserveControlLease(orgId) {
+      return signedIn() && exists(memberDoc(orgId)) &&
+        get(memberDoc(orgId)).data.role in ['admin', 'editor', 'viewer'];
+    }
     // Sandbox-only control lease, maintained by trusted backend, never by the browser.
     // Explicitly short-lived, so a lost Control connection cannot grant indefinite access.
     function controlLeaseDoc(orgId) {
@@ -344,8 +348,9 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
 
       match /nixinxControl/{docId} {
-        // Backend Firebase Admin SDK only; Auth membership cannot modify the lease.
-        allow read, write: if false;
+        // Members must also observe revocation; writes remain server-only.
+        allow get: if docId == 'access' && canObserveControlLease(orgId);
+        allow list, create, update, delete: if false;
       }
       match /members/{uid} {
         // La asignación/revocación de permisos se hace desde Firebase Console
